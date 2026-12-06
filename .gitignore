@@ -1,0 +1,24 @@
+*.egg-info/
+.ipynb_checkpoints
+.venv/
+__pycache__/
+*.zip
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+*.synctex.gz
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Resultados generados de la P2
+resultados/mapas/
+resultados/trayectorias/
+
+# Archivos comprimidos
+*.zip

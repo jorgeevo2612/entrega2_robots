@@ -1,0 +1,15 @@
+prueba,escena,controlador,escape,v_base,umbral,duracion_s,distancia_m,celdas_visitadas,casi_choques,atascos,d_min_media_m,dist_odometria_m,error_odometria_final_m
+simple_original_192738,simple,original,no,1.5,0.35,120.1,3.98,11,2,-,0.08,8.38,1.8
+simple_reglas_sinescape_192800,simple,reglas,no,1.5,0.35,120.2,10.37,44,0,-,0.281,10.19,0.14
+simple_reglas_192822,simple,reglas,si,1.5,0.35,120.3,12.1,42,0,4,0.387,11.82,0.25
+simple_braitenberg_192845,simple,braitenberg,si,1.5,0.35,120.1,12.85,43,0,7,0.488,12.67,0.21
+simple_potencial_192908,simple,potencial,si,1.5,0.35,120.1,16.44,69,0,2,0.462,16.2,1.02
+laberinto_original_192938,laberinto,original,no,1.5,0.35,120.4,5.11,18,12,-,0.101,8.12,1.08
+laberinto_reglas_sinescape_193003,laberinto,reglas,no,1.5,0.35,120.3,11.34,50,0,-,0.314,10.95,0.34
+laberinto_reglas_193026,laberinto,reglas,si,1.5,0.35,120.2,9.89,43,0,8,0.312,9.29,0.2
+laberinto_braitenberg_193050,laberinto,braitenberg,si,1.5,0.35,120.3,11.66,44,0,4,0.369,11.53,0.26
+laberinto_potencial_193114,laberinto,potencial,si,1.5,0.35,120.3,15.1,46,2,5,0.296,14.48,0.31
+param_v10_reglas_193145,param_v10,reglas,si,1.0,0.35,120.1,8.47,32,0,7,0.381,8.16,0.14
+param_v25_reglas_193208,param_v25,reglas,si,2.5,0.35,120.1,18.55,84,0,4,0.325,18.16,0.26
+param_u025_reglas_193233,param_u025,reglas,si,1.5,0.25,120.3,9.15,40,0,7,0.285,8.8,0.32
+param_u050_reglas_193257,param_u050,reglas,si,1.5,0.5,120.1,12.08,46,0,5,0.407,11.58,0.12
