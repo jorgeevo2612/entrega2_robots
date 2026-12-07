@@ -19,6 +19,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 '''
 
+import os
 import time
 from coppeliasim_zmqremoteapi_client import RemoteAPIClient
 
@@ -26,9 +27,15 @@ from coppeliasim_zmqremoteapi_client import RemoteAPIClient
 class Coppelia():
 
     def __init__(self):
-        print('*** connecting to coppeliasim')
-        client = RemoteAPIClient()
-        self.sim = client.require('sim')
+        host = os.getenv("COPPELIA_HOST", "localhost")
+        port = int(os.getenv("COPPELIA_PORT", "23000"))
+
+        print(f'*** connecting to coppeliasim ({host}:{port})')
+
+        self.client = RemoteAPIClient(host=host, port=port)
+        self.sim = self.client.require('sim')
+
+        print('*** connected to coppeliasim')
 
     def start_simulation(self):
         self.default_idle_fps = self.sim.getInt32Param(self.sim.intparam_idle_fps)

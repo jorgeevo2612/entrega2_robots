@@ -60,6 +60,25 @@ class P3DX():
             readings.append(dist if res == 1 else self.SONAR_MAX)
         return readings
 
+    def get_sonar_detallado(self):
+        """Lecturas completas de los sensores para el mapeado."""
+        lecturas = []
+
+        for sensor in self.sonar:
+            res, dist, punto, _, _ = \
+                self.sim.readProximitySensor(sensor)
+
+            if res < 0:
+                raise RuntimeError("Lectura de sonar no disponible")
+
+            lecturas.append({
+                'detectado': res == 1,
+                'distancia': dist if res == 1 else self.SONAR_MAX,
+                'punto': punto if res == 1 else None
+            })
+
+        return lecturas
+
     def get_image(self):
         img, resX, resY = self.sim.getVisionSensorCharImage(self.camera)
         img = np.frombuffer(img, dtype=np.uint8).reshape(resY, resX, 3)

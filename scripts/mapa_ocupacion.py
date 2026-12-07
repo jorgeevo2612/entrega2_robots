@@ -1,4 +1,4 @@
-"""Rejilla probabilística 2D. Fase 1: rayos centrales de los sonares."""
+"""Rejilla probabilística 2D con rayos de los sonares."""
 import json
 import math
 from pathlib import Path
@@ -90,6 +90,35 @@ class MapaOcupacion:
             rayo = list(bresenham(*inicio, *fin))
             libres.update(c for c in (rayo[:-1] if deteccion else rayo) if self._dentro(*c))
             if deteccion and self._dentro(*fin):
+                ocupadas.add(fin)
+        self._acumular(libres-ocupadas, self.incremento_libre)
+        self._acumular(ocupadas, self.incremento_ocupado)
+
+    def actualizar_rayos(self, pose, rayos):
+        """Actualiza rayos (origen_xy, extremo_xy, detectado) en el marco robot.
+
+        Los extremos incluyen el desplazamiento del sensor. Un punto detectado
+        ocupa la celda final; un rayo sin detección solo aporta espacio libre.
+        """
+        x, y, theta = pose
+        if not all(map(math.isfinite, pose)):
+            raise ValueError('Pose inválida')
+        ct, st = math.cos(theta), math.sin(theta)
+
+        def transformar(punto):
+            px, py = punto
+            return self.mundo_a_celda(x + ct*px - st*py,
+                                      y + st*px + ct*py)
+
+        libres, ocupadas = set(), set()
+        for origen, extremo, detectado in rayos:
+            if not all(map(math.isfinite, (*origen, *extremo))):
+                continue
+            inicio, fin = transformar(origen), transformar(extremo)
+            rayo = list(bresenham(*inicio, *fin))
+            libres.update(c for c in (rayo[:-1] if detectado else rayo)
+                          if self._dentro(*c))
+            if detectado and self._dentro(*fin):
                 ocupadas.add(fin)
         self._acumular(libres-ocupadas, self.incremento_libre)
         self._acumular(ocupadas, self.incremento_ocupado)

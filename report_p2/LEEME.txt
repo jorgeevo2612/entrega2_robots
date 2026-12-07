@@ -1,0 +1,16 @@
+Memoria P2 — Robots Autónomos
+
+Proyecto LaTeX editable. Compilar memoria.tex con pdfLaTeX (dos pasadas) o:
+  latexmk -pdf memoria.tex
+
+Para Overleaf, importar el ZIP completo y seleccionar memoria.tex como documento principal.
+Las figuras y tablas ya están incluidas. No es necesario regenerarlas para compilar.
+
+Para regenerar tablas y figuras de resultados desde los archivos originales:
+  pip install numpy matplotlib
+  python generar_resultados.py /ruta/al/repositorio/resultados/mapas
+
+resultados_verificados.csv: inventario de los 17 experimentos con resumen JSON,
+con distancia mínima de sonar recalculada a partir de las trayectorias.
+Las capturas de las escenas y los escudos se reutilizan de la memoria P1.
+La fecha de portada es la de elaboración (7 de diciembre de 2026); editable.

@@ -22,3 +22,14 @@ resultados/trayectorias/
 
 # Archivos comprimidos
 *.zip
+
+# Práctica 2
+.pytest_cache/
+report_p2/*.aux
+report_p2/*.log
+report_p2/*.out
+report_p2/*.toc
+report_p2/*.fls
+report_p2/*.fdb_latexmk
+report_p2/*.synctex.gz
+resultados/reproduccion/

@@ -1,0 +1,17 @@
+{
+  "escena": "simple",
+  "duracion_simulada_s": 120.00000178813934,
+  "v_base": 2.5,
+  "umbral_frontal_m": 0.35,
+  "escape": true,
+  "resolucion_m": 0.05,
+  "barridos": 2399,
+  "celdas_observadas": 6282,
+  "celdas_libres": 5905,
+  "celdas_ocupadas": 361,
+  "casi_choques": 0,
+  "activaciones_escape": 4,
+  "area_observadas_m2": 15.705,
+  "area_libres_m2": 14.7625,
+  "area_ocupadas_m2": 0.9025
+}

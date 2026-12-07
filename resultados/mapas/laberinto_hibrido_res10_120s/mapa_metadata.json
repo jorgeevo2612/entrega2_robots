@@ -1,0 +1,16 @@
+{
+  "resolution": 0.1,
+  "width": 300,
+  "height": 300,
+  "origin": [
+    -15.0,
+    -15.0
+  ],
+  "frame": "initial_robot_pose",
+  "array_index": "[row_y, col_x]",
+  "row_zero": "min_y",
+  "png_row_zero": "max_y",
+  "array_values": "occupancy_probability",
+  "free_threshold": 0.35,
+  "occupied_threshold": 0.65
+}

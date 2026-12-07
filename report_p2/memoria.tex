@@ -1,0 +1,372 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage[top=2.8cm,bottom=2.6cm,right=2.7cm,left=2.7cm]{geometry}
+\usepackage{bookman}
+\IfFileExists{zi4.sty}{\usepackage[varqu,scaled=0.92]{zi4}}{}
+
+%% Cabeceras y pies de página (estilo ETSI Informáticos)
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\small\textbf{\rightmark}}
+\fancyhead[L]{\small A2. Construcción de mapas}
+\setlength{\headheight}{1.5\headheight}
+\cfoot{\thepage}
+\renewcommand{\sectionmark}[1]{\markright{\thesection. #1}}
+\renewcommand{\subsectionmark}[1]{}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{xurl}
+\definecolor{enlace}{rgb}{0.05,0.20,0.50}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=enlace]{hyperref}
+\setlength{\emergencystretch}{8em}
+
+\graphicspath{{figuras/}}
+
+% Inserta una figura si existe; si no, deja un recuadro indicando qué falta
+\newcommand{\figura}[3]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{figuras/#1}{%
+      \includegraphics[width=#2\linewidth]{#1}}{%
+      \fbox{\parbox[c][4cm][c]{#2\linewidth}{\centering\textbf{FALTA FIGURA:} \texttt{figuras/\detokenize{#1}}}}}
+    \caption{#3}
+    \label{fig:#1}
+  \end{figure}}
+
+
+% Dos o cuatro capturas en rejilla
+\newcommand{\captura}[2]{\begin{minipage}[t]{0.48\linewidth}\centering\includegraphics[width=\linewidth,height=6.2cm,keepaspectratio]{#1}\\[-2pt]{\small #2}\end{minipage}}
+
+\lstset{
+  language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true,
+  keywordstyle=\color{blue!60!black}\bfseries, commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black}, frame=single, showstringspaces=false,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+  {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+  {ñ}{{\~n}}1 {°}{{$^\circ$}}1 {±}{{$\pm$}}1
+}
+
+%% Datos del trabajo
+\newcommand{\Asignatura}{Robots Autónomos}
+\newcommand{\Curso}{Máster Universitario en Inteligencia Artificial · Curso 2026-27}
+\newcommand{\TituloTrabajo}{A2. Construcción de mapas}
+\newcommand{\SubtituloTrabajo}{Entrega 2: Mapeado probabilístico y exploración del entorno}
+\newcommand{\Fecha}{7 de diciembre de 2026}
+\newcommand{\AutoresEmails}{%
+  Gómez Hernández, Marco & \texttt{marco.gomezhernandez@alumnos.upm.es} \\
+  Inclan Alfonso, Roberto & \texttt{roberto.inclan@alumnos.upm.es} \\
+  Vega Ortiz, Jorge Enrique & \texttt{jorge.vega@alumnos.upm.es} \\
+}
+\hypersetup{pdftitle={A2. Construcción de mapas}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- PORTADA
+\begin{titlepage}
+  \begin{minipage}{0.13\linewidth}
+    \noindent
+    \includegraphics[width=\linewidth]{portada/escudo_upm.png}
+  \end{minipage}\hfill
+  \begin{minipage}{0.68\linewidth}
+    \begin{center}
+      \huge{Universidad Politécnica\\de Madrid}\\
+      \vspace*{0.5cm}
+      \Large{\textbf{Escuela Técnica Superior de Ingenieros Informáticos}}
+    \end{center}
+  \end{minipage}\hfill
+  \begin{minipage}{0.13\linewidth}
+    \includegraphics[width=\linewidth]{portada/escudo_etsiinf.png}
+  \end{minipage}
+
+  \vspace*{1cm}
+  \begin{center}
+    \Large{\Asignatura}\\[0.2cm]
+    \normalsize{\Curso}
+  \end{center}
+
+  \vspace*{1cm}
+  \begin{center}
+    \huge\bfseries{\TituloTrabajo}\\[0.5cm]
+    \Large\mdseries{\SubtituloTrabajo}
+  \end{center}
+
+  \vspace*{3cm}
+  \begin{center}
+    \large\textbf{Integrantes}\\[0.2cm]
+  {\small
+  \begin{tabular}{@{}l@{\hspace{0.6cm}}l@{}}
+    \AutoresEmails
+  \end{tabular}}
+  \end{center}
+
+  \vfill
+  \begin{center}
+    Madrid, \Fecha
+  \end{center}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Introducción y objetivos}
+
+En la primera práctica desarrollamos un sistema de navegación reactiva para el Pioneer P3DX~\cite{p1}. Aunque el robot era capaz de desplazarse evitando obstáculos, sus decisiones dependían fundamentalmente de las lecturas instantáneas de los sonares. En consecuencia, podía volver a recorrer las mismas regiones sin adquirir apenas información nueva. La maniobra de escape basada en odometría resolvía algunos bloqueos locales, pero no distinguía necesariamente entre un atasco físico y una exploración poco productiva.
+
+En esta segunda entrega se amplía aquel controlador con una representación espacial del entorno que se construye durante la navegación. Los objetivos son obtener un mapa de ocupación a partir de los sensores de distancia y la odometría, mejorar la capacidad de explorar regiones desconocidas y guardar el mapa en un formato que pueda utilizarse en la siguiente práctica. Se comparan varias estrategias en dos escenarios y se estudia la influencia de la velocidad, la resolución y los parámetros de exploración.
+
+No se parte de un mapa conocido ni se utiliza la pose global del simulador para tomar decisiones. La solución es un sistema de mapeado con odometría, no un algoritmo SLAM completo: no se realiza una corrección de la trayectoria mediante cierre de bucles. La planificación de caminos sobre el mapa se reserva para la tercera práctica.
+
+\section{Entorno de trabajo y arquitectura}
+
+Se mantiene el robot Pioneer P3DX y la comunicación con CoppeliaSim mediante la ZMQ Remote API del repositorio de partida del profesor. En las ejecuciones de esta entrega el cliente Python (3.14.4) se ejecutó en un entorno virtual de WSL, mientras el simulador estaba abierto en Windows. Para resolver la comunicación entre ambos sistemas se parametrizó la dirección del servidor mediante las variables de entorno \texttt{COPPELIA\_HOST} y \texttt{COPPELIA\_PORT}, con el puerto 23000 por defecto.
+
+La implementación separa las comunicaciones, la estimación de la pose, la construcción del mapa y la selección del movimiento. El módulo \texttt{geometria\_sonar.py} obtiene las transformaciones de los sensores respecto al robot; \texttt{controladores.py} conserva la odometría y las reglas de la primera entrega; \texttt{mapa\_ocupacion.py} mantiene la rejilla probabilística; \texttt{exploracion.py} incorpora la memoria espacial, y \texttt{experimento\_mapa.py} coordina el conjunto y registra las medidas.
+
+El ciclo principal utiliza el modo de ejecución por pasos (\emph{stepping}). Tras iniciar la simulación y realizar un primer paso, se leen los encoders y los 16 sonares, se actualizan el mapa y la memoria de visitas, se calcula la acción y se envían las velocidades a las ruedas. A continuación se ordena un nuevo paso al simulador. Este procedimiento evita que el tiempo de simulación avance de manera independiente mientras se están procesando las lecturas. El paso observado es de 0,05 s; las ejecuciones de 120 y 300 s registran 2399 y 5999 barridos, respectivamente.
+
+\begin{figure}[H]
+\centering
+\setlength{\fboxsep}{7pt}
+\fbox{\parbox{.86\linewidth}{\centering Encoders $\longrightarrow$ Odometría $\longrightarrow$ Pose estimada\\[4pt] Sonares $\longrightarrow$ Transformación de rayos $\longrightarrow$ Mapa\\[4pt] Pose + mapa $\longrightarrow$ Memoria de visitas y progreso\\[4pt] Lecturas + memoria $\longrightarrow$ Controlador / escape\\[4pt] Velocidades de ruedas $\longrightarrow$ Paso de simulación}}
+\caption{Flujo de información en el cliente de la segunda práctica. La pose y las lecturas se obtienen antes de ordenar el siguiente paso.}
+\end{figure}
+
+\section{Construcción del mapa de ocupación}
+
+\subsection{Representación del espacio}
+
+Se ha elegido una rejilla métrica uniforme de ocupación, siguiendo la representación explicada en los apuntes de Swoboda~\cite{swoboda}. Frente a una rejilla binaria, una representación probabilística permite conservar el grado de incertidumbre de las observaciones y combinar sucesivas lecturas. Se utiliza una matriz de 30 $\times$ 30 m, centrada en la pose inicial del robot. Con una resolución $r_m=0,05$ m, la matriz contiene 600 filas y 600 columnas. Se trata de un margen suficiente para los escenarios probados, no de una estimación del tamaño físico del entorno.
+
+El valor inicial de cada celda es $p=0,5$. Las celdas con $p\leq 0,35$ se clasifican como libres, y aquellas con $p\geq 0,65$ como ocupadas. Los valores intermedios se consideran inciertos. Adicionalmente se guarda una máscara de observaciones para distinguir las celdas nunca medidas de las que han recibido evidencias contradictorias. En la imagen del mapa, blanco representa una probabilidad de ocupación baja, negro una alta y gris una probabilidad intermedia.
+
+\subsection{Odometría y marco de referencia}
+
+La pose se expresa como $(x,y,\theta)$ en un sistema de referencia cuyo origen es el punto medio entre las ruedas en la posición inicial; el eje $x$ apunta hacia delante y el eje $y$ hacia la izquierda. Se recupera el cálculo odométrico de la primera práctica. Si $\Delta\phi_r$ y $\Delta\phi_l$ son los incrementos angulares de los encoders, normalizados en $[-\pi,\pi]$, se obtiene
+\begin{align*}
+ \Delta s_r&=R\Delta\phi_r, & \Delta s_l&=R\Delta\phi_l,\\
+ \Delta s&=\frac{\Delta s_r+\Delta s_l}{2}, & \Delta\theta&=\frac{\Delta s_r-\Delta s_l}{b},\\
+ x_t&=x_{t-1}+\Delta s\cos(\theta_{t-1}+\Delta\theta/2),\\
+ y_t&=y_{t-1}+\Delta s\sin(\theta_{t-1}+\Delta\theta/2),\\
+ \theta_t&=\operatorname{atan2}(\sin(\theta_{t-1}+\Delta\theta),\cos(\theta_{t-1}+\Delta\theta)).
+\end{align*}
+El radio de rueda utilizado es $R=0,0975$ m y la separación $b=0,331$ m. La integración con el ángulo medio es una aproximación adecuada para pequeños incrementos. La distancia odométrica acumulada es $\sum_t |\Delta s_t|$. Este procedimiento no corrige el deslizamiento ni la deriva acumulada. Los apuntes de Kalman~\cite{kalman} y SLAM~\cite{slam} permiten contextualizar esta limitación, pero no se ha introducido un filtro que necesite medidas de posición no disponibles en nuestro sistema.
+
+\subsection{Geometría de los sonares y transformación de rayos}
+
+Una primera comprobación del algoritmo se realizó a partir de los CSV de la P1, proyectando las distancias según el eje central de cada sonar desde el origen del robot. Se obtuvieron 4763 celdas observadas en la escena simple y 8242 en el laberinto. Estas reconstrucciones sirvieron como prueba inicial, pero no son una comparación controlada con los experimentos en tiempo real: se utilizaron trayectorias y frecuencias de muestreo distintas.
+
+En la versión definitiva se consultan las transformaciones de cada sensor respecto a la base del Pioneer y las posiciones relativas de las ruedas. Se construye un sistema ortonormal con el eje lateral definido por las ruedas, el eje frontal obtenido de los sonares centrales y el eje vertical mediante el producto vectorial. Los ángulos obtenidos coinciden con los de la primera práctica, con una diferencia máxima de aproximadamente $0,05^\circ$ en la comprobación realizada. Los sensores traseros 11 y 12 están a unos 25,8 cm por detrás del eje de las ruedas; ignorar ese desplazamiento podría producir errores apreciables en la ubicación de las paredes.
+
+Para un sonar $i$ de posición $o_i$ y matriz de orientación $R_i$ en el marco del robot, el extremo del rayo es $h_i=o_i+R_i q_i$. Si existe detección, $q_i$ es el punto tridimensional devuelto por la API en el marco del sensor; si no existe, se utiliza $(0,0,1)$ m como extremo nominal de un rayo libre. Se proyectan el origen y el extremo al plano horizontal y se transforman al marco del mapa con
+\[
+ T_\xi(p)=\begin{pmatrix}\cos\theta&-\sin\theta\\\sin\theta&\cos\theta\end{pmatrix}p+\begin{pmatrix}x\\y\end{pmatrix}.
+\]
+La transformación es análoga a la descrita en los apuntes de Cartographer~\cite{cartographer}. A diferencia de la reconstrucción preliminar, la detección se identifica mediante la bandera explícita del sensor y no por la distancia. El alcance de 1 m para los rayos sin detección es el valor nominal heredado del cliente de la P1; no se ha calibrado experimentalmente. Además, el modelo de rayo no representa todo el cono acústico.
+
+\subsection{Discretización y actualización probabilística}
+
+Dado un punto $(x,y)$ en coordenadas métricas, sus índices de columna y fila son
+\[
+ c=\left\lfloor\frac{x-o_x}{r_m}\right\rfloor,\qquad
+ f=\left\lfloor\frac{y-o_y}{r_m}\right\rfloor,
+\]
+con $(o_x,o_y)$ el origen inferior izquierdo de la rejilla. El algoritmo entero de Bresenham recorre el segmento discretizado entre el origen y el extremo del rayo. Si hay detección, se considera libre el tramo previo al extremo, y ocupado el extremo. Si no hay detección, todas las celdas recorridas se consideran libres. Se ignoran las celdas fuera de los límites.
+
+Por cada barrido se construyen dos conjuntos de celdas, libres $F$ y ocupadas $H$. Para impedir que una celda se actualice varias veces por lecturas solapadas del mismo barrido, se actualizan únicamente $F\setminus H$ y $H$. En caso de conflicto tiene prioridad la ocupación. Es la misma idea de conjuntos disjuntos de \emph{hits} y \emph{misses} descrita en Cartographer~\cite{cartographer}, adaptada a los sonares y a un único mapa global.
+
+En lugar de operar directamente con probabilidades, se almacena el logaritmo de las razones de ocupación (\emph{log-odds}):
+\[
+ L=\log\frac{p}{1-p},\qquad p=\frac{1}{1+\exp(-L)}.
+\]
+Con prior $p_0=0,5$ se tiene $L_0=0$. El modelo inverso elegido asigna $p_F=0,30$ para evidencia libre y $p_H=0,70$ para evidencia ocupada, de modo que cada actualización suma aproximadamente $-0,8473$ o $+0,8473$, respectivamente. El valor se limita al intervalo $[-5,5]$. La saturación evita un crecimiento indefinido de la confianza y permite que nuevas observaciones modifiquen la clasificación anterior. Estos parámetros son heurísticos; no proceden de una calibración estadística del sonar y las observaciones consecutivas no son independientes.
+
+\subsection{Almacenamiento para la tercera práctica}
+
+Cada ejecución exporta los siguientes archivos principales:
+\begin{itemize}[nosep]
+ \item \texttt{mapa\_ocupacion.npy}: matriz de probabilidades en formato NumPy, indexada como fila $y$, columna $x$; la fila cero corresponde al menor $y$.
+ \item \texttt{mapa\_ocupacion.png}: mapa de bits en escala de grises, con el eje $y$ positivo hacia arriba (orden de filas invertido respecto al array).
+ \item \texttt{observadas.npy} y \texttt{mapa\_metadata.json}: máscara, resolución, dimensiones, origen, marco de referencia y umbrales de clasificación.
+ \item \texttt{vista\_mapa.png}, \texttt{visitas.npy}, \texttt{trayectoria.csv}, \texttt{geometria\_sonar.json} y \texttt{resumen.json}: visualización y datos de evaluación (el mapa de visitas se guarda desde la versión que incorpora memoria).
+\end{itemize}
+Para la siguiente práctica se utilizará preferentemente el array, ya que mantiene los valores probabilísticos sin cuantización a 8 bits. Será necesario tener en cuenta el tamaño del robot y las regiones desconocidas al obtener un mapa de navegación; la inflación de obstáculos y la planificación no se realizan en esta entrega.
+
+\section{Estrategias de exploración}
+
+\subsection{Controlador reactivo de referencia}
+
+Se reutiliza el controlador de reglas mejoradas de la P1. Si la distancia mínima frontal (sonares 2 a 5) es menor que 0,35 m, se gira sobre el propio eje hacia el lado con mayor suma de distancias, manteniendo el sentido hasta liberar el frente. Si hay un obstáculo lateral (umbral de 0,25 m), se gira suavemente hacia el lado contrario. En ausencia de obstáculos se avanza a la velocidad base, reducida proporcionalmente cuando el frente se encuentra a menos de 0,8 m (con un mínimo de $0,3v_{base}$).
+
+La maniobra de escape original comprueba si el desplazamiento neto en una ventana de 3 s es inferior a 0,10 m (se exige al menos el 90\% de la ventana). Si detecta el atasco ordena retroceder y girar. Sus tiempos nominales son 1 s de retroceso y 1,2 s de giro, a 1 rad/s. Durante el retroceso comprueba los sonares traseros 9 a 14, pero la orden inicial de retroceso no realiza esa comprobación. Este comportamiento se conserva en el modo reactivo para mantener la referencia experimental.
+
+\subsection{Memoria espacial y selección del rumbo}
+
+El nuevo controlador incorpora una segunda rejilla de 0,25 m de resolución, independiente del mapa de ocupación. Cada entrada en una celda distinta incrementa su contador, incluida la primera posición. Si ya había sido visitada, se registra una revisita. Permanecer en la misma celda durante varios ciclos no aumenta el contador. Con esto se evita medir como revisitas los simples periodos de espera.
+
+Para un rumbo candidato $d$, se calcula la distancia mínima de los sonares situados a $\pm30^\circ$ respecto a él, acotada a 1 m. Se descartan sectores con menos de $\max(0,38,\text{umbral frontal})$ m disponibles o si el eje del avance previsto cruza una celda conocida como ocupada. Se examina un alcance máximo de 0,9 m. La función de puntuación es
+\[
+ S(d)=0,45 F(d)+0,90 N(d)-0,70 V(d)-0,12\frac{|d|}{\pi},
+\]
+siendo $d$ el ángulo relativo en radianes. $F$ es el espacio disponible, $N$ la proporción media de celdas no observadas en vecindades de los puntos a 0,35, 0,65 y 0,9 m (limitadas por el alcance disponible), y $V$ la media de $1-e^{-n}$ para los contadores de visitas de esos puntos. Las vecindades tienen un radio discreto de $\lceil0,30/r_m\rceil$ celdas por eje. La penalización de giro reduce cambios innecesarios de rumbo. Esta comprobación local no equivale a verificar una trayectoria para toda la huella del robot.
+
+\subsection{Detección de estancamiento exploratorio}
+
+Un robot que se mueve continuamente puede estar recorriendo una región ya conocida. Por ello, además del atasco físico se mide la variación del área observada $A(t)=r_m^2\sum_{f,c}\mathbf{1}_{\mathrm{observada}}(f,c)$. Se almacena una muestra aproximadamente cada segundo y se considera que hay estancamiento si el incremento en una ventana de al menos 12 s es menor de 0,20 m$^2$.
+
+La estrategia con memoria activa (V1) considera cambios de rumbo tanto durante el estancamiento como ante obstáculos y, cuando el frente está libre, si una alternativa mejora suficientemente la puntuación de avanzar recto. El intervalo mínimo entre decisiones es 3 s y la ventaja mínima de puntuación es 0,15. La V2 cambia simultáneamente estos parámetros a 5 s y 0,30 para estudiar si reducir los cambios de dirección favorece la exploración. El resto de los pesos se mantiene.
+
+Ambas versiones utilizan un escape modificado que distingue el giro de la ausencia de desplazamiento: si el giro angular acumulado alcanza o supera 25$^\circ$ no se interpreta esa ventana como atasco. También se comprueban los ocho sonares traseros antes de iniciar la marcha atrás (mínimo superior a 0,20 m). Esta modificación impide comparar directamente el número de escapes de las versiones con memoria como si se tratara del mismo detector.
+
+\subsection{Controlador híbrido seleccionado}
+
+Los primeros ensayos mostraron que intervenir frecuentemente podía alterar recorridos que ya estaban siendo productivos. Se desarrolló por tanto un controlador híbrido que delega en las reglas de la P1 mientras se descubra espacio nuevo. Solo cuando se detecta estancamiento considera los rumbos $\{50,-50,90,-90,130,-130,180\}^\circ$ y selecciona el de mayor puntuación entre los admisibles. Si no existe ninguno, continúa con las reglas. Durante el giro se mantiene un objetivo angular odométrico, con tolerancia de $10^\circ$ y un máximo de 6,5 s; si se registra una distancia inferior a 0,08 m se cancela el giro exploratorio. Al concluir se reinicia la ventana de progreso.
+
+El híbrido conserva el escape original de la P1, salvo que se omite su actualización durante los giros exploratorios deliberados y se limpia el historial de posiciones en esos giros. De este modo se reduce la confusión entre una maniobra voluntaria y un bloqueo. No se garantiza que el robot pueda salir de cualquier habitación: la estrategia es local, no calcula caminos globales ni demuestra completitud.
+
+\section{Entornos y metodología experimental}
+
+Se reutilizaron las escenas de la primera práctica: \texttt{pioneer-simple.ttt}, con un recinto de aproximadamente 5 $\times$ 5 m, y \texttt{laberinto.ttt}, con pasillos, esquinas y regiones comunicadas. La segunda escena permite estudiar mejor las limitaciones de un controlador que solo dispone de información local. Las capturas de la figura~\ref{fig:escenas} se recuperan de la memoria de la P1 como referencia visual de las escenas utilizadas.
+\begin{figure}[H]\centering
+\captura{escena_simple.png}{Escena simple}\hfill\captura{escena_laberinto.png}{Laberinto}
+\caption{Entornos de simulación reutilizados de la P1.}\label{fig:escenas}
+\end{figure}
+
+Las pruebas se realizaron con un tiempo simulado fijo y un mapa inicialmente desconocido. Se cargó la escena correspondiente antes de las ejecuciones comparativas. Se mantuvo el umbral frontal de 0,35 m y se utilizó el escape en todas las pruebas; los parámetros de exploración se variaron según el bloque experimental. Se distinguen cuatro bloques:
+\begin{itemize}[nosep]
+\item Controlador reactivo con velocidades base de 1,5 y 2,5 rad/s durante 120 s en ambos escenarios.
+\item Comparación a 2,5 rad/s de las versiones reactiva, memoria V1, memoria V2 e híbrida durante 120 s; se toma como referencia reactiva la repetición con el script definitivo que registra las revisitas.
+\item Influencia de la resolución (5, 10 y 20 cm) con el híbrido en el laberinto durante 120 s.
+\item Comparación prolongada de reactivo e híbrido en el laberinto durante 300 s, a 2,5 rad/s y 5 cm de resolución.
+\end{itemize}
+
+Las métricas principales son el área observada y el número de regiones distintas visitadas. Se registran también la distancia odométrica, las revisitas, su proporción respecto a las entradas, las maniobras de escape y los giros exploratorios. Se cuenta un episodio de proximidad crítica (\emph{casi choque}) cuando la distancia mínima medida por los sonares pasa de ser mayor o igual a 0,08 m a ser inferior a dicho umbral. Esta métrica no es una comprobación directa de contacto físico. Las distancias mínimas de los experimentos ($d_{\min}$) se han recalculado a partir de los CSV como el mínimo de todas las lecturas registradas durante cada ejecución. El área observada es superficie discretizada estimada, no un porcentaje de cobertura real del escenario.
+
+\section{Resultados}
+
+\subsection{Influencia de la velocidad}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrr}\toprule
+Escena & $v_{base}$ (rad/s)& Celdas & Área (m$^2$)& Escapes & $d_{min}$ (m)\\\midrule
+\input{tablas/velocidad.tex}\end{tabular}
+\caption{Primeros ensayos reactivos de 120 s, con resolución de 5 cm.}\end{table}
+
+En las dos escenas la velocidad base de 2,5 rad/s permite observar más espacio que la de 1,5 rad/s, sin registrar episodios de proximidad crítica. La superficie aumenta aproximadamente un 44,5\% en la escena simple y un 36,8\% en el laberinto. Se elige por tanto la velocidad de 2,5 rad/s para comparar los controladores. No se concluye que esta velocidad sea óptima para cualquier escenario.
+
+\subsection{Comparación de estrategias a 120 segundos}
+
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrrr}\toprule
+Modo & Celdas & Área & Dist. & Rev. & Rev. (\%) & Esc. & Giros & $d_{min}$\\
+ & & (m$^2$)&(m)&&&&&(m)\\\midrule
+\input{tablas/simple.tex}\end{tabular}
+\caption{Escena simple. Giros: maniobras exploratorias; Esc.: activaciones del escape; Rev.: revisitas.}\end{table}
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrrr}\toprule
+Modo & Celdas & Área & Dist. & Rev. & Rev. (\%) & Esc. & Giros & $d_{min}$\\
+ & & (m$^2$)&(m)&&&&&(m)\\\midrule
+\input{tablas/laberinto.tex}\end{tabular}
+\caption{Escena laberinto. Misma configuración y definición de métricas que en la escena simple.}\end{table}
+
+El controlador con memoria V1 no supera al reactivo en superficie observada. La V2 reduce los giros exploratorios (de 20 a 13 en la escena simple y de 16 a 8 en el laberinto), pero observa todavía menos superficie y aumenta la proporción de revisitas respecto a V1. Por ejemplo, en la escena simple recorre 16,87 m en lugar de 11,61 m, pero observa solo 11,1775 m$^2$ frente a 15,4275 m$^2$. Esto indica que no basta con reducir la frecuencia de los giros: también importa la dirección elegida. No se puede separar el efecto de los dos parámetros de la V2 porque se modificaron conjuntamente.
+
+El híbrido, en cambio, obtiene una mejora del 4,54\% respecto al reactivo en la escena simple y del 7,34\% en el laberinto. Las revisitas disminuyen de 19 a 9 y de 13 a 7, respectivamente. El número de regiones distintas visitadas pasa de 72 a 74 en la escena simple y de 76 a 82 en el laberinto. La distancia recorrida es menor en ambos casos. No se registran episodios de proximidad crítica en ninguna de las configuraciones de las tablas.
+
+\figura{simple_curvas.pdf}{0.94}{Evolución del área observada en la escena simple (120 s), obtenida de los CSV de cada ejecución.}
+\figura{laberinto_curvas.pdf}{0.94}{Evolución del área observada en el laberinto (120 s).}
+
+En las curvas se aprecia que el híbrido no necesita realizar cambios de rumbo de forma continua. En el laberinto la evolución registrada coincide con la reactiva hasta aproximadamente el segundo 85. La intervención posterior permite incrementar el área observada. En la escena simple, entre los segundos 100,1 y 120, el reactivo añade 117 celdas y el híbrido 463. En conjunto, la estrategia basada en intervenir ante mesetas resulta más efectiva que la selección activa de rumbo en estos ensayos.
+
+\figura{simple_mapas.png}{1}{Mapas de la escena simple al terminar los 120 s. Mismos límites y escala de representación; punto azul: inicio, cruz naranja: final.}
+\figura{laberinto_mapas.png}{1}{Mapas del laberinto al terminar los 120 s. El mapa híbrido presenta una región observada adicional en la parte superior de la representación odométrica.}
+
+Las imágenes permiten observar la presencia de zonas desconocidas y discontinuidades en las paredes. La trayectoria dibujada es odométrica y se representa en el marco inicial del robot, no en el marco global de la escena. La rotación de los mapas respecto a las capturas del simulador no constituye por sí misma un error.
+
+\subsection{Influencia de la resolución}
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrrrr}\toprule
+Resolución (cm)& Celdas & Área (m$^2$)& Libre (m$^2$)& Ocupada (m$^2$)& Giros\\\midrule
+\input{tablas/resolucion.tex}\end{tabular}
+\caption{Controlador híbrido en el laberinto durante 120 s.}\end{table}
+
+\figura{resolucion_mapas.png}{1}{Comparación de resoluciones con la misma escala espacial. La cuantización de los obstáculos resulta más visible a 20 cm.}
+
+Las matrices de 5, 10 y 20 cm tienen respectivamente 360000, 90000 y 22500 celdas. La rejilla más gruesa produce un área observada de 28,72 m$^2$, frente a 24,91 m$^2$ a 5 cm. Este incremento no demuestra una mayor exploración física: cada celda de 20 cm contabiliza 16 veces la superficie de una de 5 cm. La resolución también afecta al grosor representado de los obstáculos (el área ocupada aumenta de 1,185 a 3,84 m$^2$).
+
+En las pruebas de 5 y 20 cm coinciden las métricas de distancia odométrica (16,8787 m), visitas y giros. A 10 cm no se inicia ninguna maniobra exploratoria y las métricas de movimiento coinciden con las del reactivo. El criterio de estancamiento depende de las celdas observadas y, por tanto, la resolución puede modificar el comportamiento del robot. No se trata de una comparación puramente geométrica sobre una trayectoria fija. Se mantiene la resolución de 5 cm por el detalle visual que ofrece, sin afirmar que sea la resolución óptima ni que su precisión física sea de 5 cm.
+
+\subsection{Exploración prolongada}
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrrr}\toprule
+Modo & Celdas & Área & Dist. & Visit. & Rev. & Rev. (\%) & Esc. & $d_{min}$\\
+ & &(m$^2$)&(m)&&&&&(m)\\\midrule
+\input{tablas/largo.tex}\end{tabular}
+\caption{Laberinto, 300 s, velocidad de 2,5 rad/s y resolución de 5 cm.}\end{table}
+\figura{largo_curvas.pdf}{0.94}{Evolución del área observada durante los 300 s de exploración del laberinto.}
+\figura{largo_mapas.png}{1}{Mapas obtenidos tras 300 s. Las irregularidades y discontinuidades son visibles en ambos controladores.}
+
+En la ejecución prolongada el híbrido termina con un 5,85\% menos de área observada que el reactivo. Aunque al principio presenta ventaja, esta no se mantiene durante todo el recorrido. Sin embargo, registra 165 regiones visitadas frente a 160, reduce las revisitas de 41 a 30 (26,83\%) y las activaciones de escape de 12 a 8 (33,33\%). Realiza siete giros exploratorios. Los dos controladores registran cero episodios de proximidad crítica, aunque el mínimo medido por los sonares del híbrido es menor (0,1187 m frente a 0,1427 m).
+
+El resultado muestra que visitar regiones distintas y observar superficie mediante sensores son objetivos relacionados, pero no equivalentes. El híbrido reduce la repetición de trayectorias en los experimentos comparables, pero la decisión local de rumbo no garantiza descubrir la máxima superficie posible a largo plazo. Además, a medida que se acumula deriva, las celdas observadas pueden incluir nuevas proyecciones de zonas que físicamente ya se conocían.
+
+\section{Validación y limitaciones}
+
+Se desarrollaron pruebas unitarias para el recorrido de Bresenham, la conversión de coordenadas, la actualización libre y ocupada, los límites del mapa y la saturación de las probabilidades. Se verificaron también la proyección de puntos fuera del eje central del sonar, las transformaciones con pose rotada, el registro de visitas, la selección de direcciones, el estancamiento, las maniobras de escape y la delegación del híbrido en las reglas reactivas. La versión final supera las 23 pruebas. Los resultados almacenados se comprobaron adicionalmente mediante un script que contrasta los resúmenes JSON con los arrays NumPy y los CSV (17 experimentos con métricas y dos mapas preliminares sin resumen).
+
+La evaluación presenta varias limitaciones. Se dispone de un número reducido de ejecuciones y no de un diseño estadístico con múltiples poses iniciales. La repetición reactiva en la escena simple obtiene 6326 celdas frente a las 6282 del primer ensayo, mientras que en el laberinto coincide con el resultado inicial (9283). Para comparar con el híbrido se utiliza la repetición con las métricas completas; no se selecciona la referencia por conveniencia. No se dispone de una comparación con un mapa de referencia alineado ni de un error de localización en esta práctica. Las medidas de cobertura son estimaciones derivadas de la propia rejilla y no permiten afirmar un porcentaje de espacio físico explorado. Las irregularidades observadas pueden tener distintas causas: discretización, rayos de sonar, falta de observaciones, errores odométricos o evidencias contradictorias.
+
+Asimismo, el umbral de proximidad no verifica contactos físicos y las maniobras de giro y retroceso no disponen de una comprobación completa de la huella del robot. La estrategia híbrida conserva el escape original, cuya primera orden de retroceso no comprueba explícitamente la distancia trasera; esta es una limitación a corregir antes de un despliegue físico. Las comparaciones de escapes entre V1/V2 y reactivo/híbrido deben tener en cuenta la diferencia de detector. Finalmente, la resolución y los pesos de exploración no se han optimizado globalmente.
+
+\section{Conclusiones y trabajo futuro}
+
+Se ha conseguido construir una representación probabilística del entorno mientras el robot navega, empleando los 16 sonares y la odometría de los encoders. El uso de las transformaciones de cada sensor y la actualización de conjuntos de celdas libres y ocupadas permite obtener mapas reutilizables en formato array y mapa de bits. El almacenamiento conserva el origen, la resolución y la distinción entre celdas conocidas y desconocidas.
+
+La incorporación de memoria espacial por sí sola no ha garantizado una mejora. Las primeras versiones muestran que intervenir con demasiada frecuencia o elegir rumbos locales poco adecuados puede perjudicar la exploración. El controlador híbrido, que actúa ante la falta de progreso, consigue en los ensayos de 120 s observar un 4,54\% y un 7,34\% más de superficie en las dos escenas, con menos revisitas. En el ensayo de 300 s se mantienen las mejoras en revisitas y escapes, pero el área final observada es inferior a la del reactivo. Por tanto, se selecciona el híbrido como propuesta de esta entrega por su capacidad de modificar el comportamiento ante el estancamiento y los resultados obtenidos, sin afirmar superioridad universal.
+
+Para continuar el trabajo sería interesante evaluar el algoritmo con distintas posiciones iniciales, medir el error geométrico respecto a una referencia y mejorar la seguridad de las maniobras. También podría explorarse la corrección de pose mediante correspondencias entre observaciones, como se explica en SLAM y Cartographer~\cite{slam,cartographer}. De cara a la P3, el mapa probabilístico se podrá transformar en una representación navegable que tenga en cuenta el tamaño del robot, los obstáculos y el espacio aún desconocido. No se han implementado estas ampliaciones en esta práctica.
+
+\section*{Código externo, librerías y herramientas utilizadas}
+\addcontentsline{toc}{section}{Código externo, librerías y herramientas utilizadas}
+Se parte del código de Javier de Lope Asiaín (paquete \texttt{core}, GPL-3.0-o-posterior), de los scripts y de las escenas utilizados en la primera práctica. Se mantienen los avisos de licencia de los archivos originales. Las rutinas de rejilla, actualización mediante log-odds, recorrido de celdas y exploración se implementan en los módulos del proyecto, sin utilizar una librería externa de SLAM. Para la comunicación y el tratamiento de datos se utilizan \texttt{coppeliasim-zmqremoteapi-client}, NumPy, OpenCV (en el cliente base), Pillow, Matplotlib y pytest. La memoria se prepara con \LaTeX. Se ha utilizado ChatGPT como herramienta de asistencia en el desarrollo, la preparación de pruebas y la redacción; los experimentos se han ejecutado en el entorno del proyecto. Las tablas y figuras de resultados de esta memoria se han generado directamente a partir de los archivos de esas ejecuciones.
+
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{Referencias}
+\bibitem{swoboda} N. Swoboda. \emph{Spatial Representations for Robot Navigation Systems}. Robots Autónomos, MUIA, UPM, 13 de noviembre de 2026. Diapositivas 5--12.
+\bibitem{cartographer} J. de Lope Asiaín. \emph{The Cartographer}. Robots Autónomos, MUIA, UPM, apuntes docentes. Diapositivas 4--7.
+\bibitem{slam} J. de Lope Asiaín. \emph{Simultaneous Localization and Mapping (SLAM)}. Robots Autónomos, MUIA, UPM, apuntes docentes.
+\bibitem{kalman} J. de Lope Asiaín. \emph{Filtro de Kalman}. Robots Autónomos, MUIA, UPM, apuntes docentes.
+\bibitem{p1} M. Gómez Hernández, R. Inclan Alfonso y J. E. Vega Ortiz. \emph{A1. Sistema básico de navegación}. Memoria de la primera práctica, Robots Autónomos, UPM, 2026.
+\end{thebibliography}
+
+\appendix
+\section{Estructura del código y ejecución}
+
+Los módulos principales son \texttt{core/coppelia.py}, \texttt{core/p3dx.py}, \texttt{scripts/controladores.py}, \texttt{scripts/geometria\_sonar.py}, \texttt{scripts/mapa\_ocupacion.py}, \texttt{scripts/exploracion.py}, \texttt{scripts/experimento\_mapa.py} y \texttt{scripts/replay\_mapa.py}. El repositorio de trabajo conserva las escenas y los resultados de las pruebas. Para reproducir la configuración principal se instala el cliente desde la raíz del proyecto y se abre manualmente la escena en CoppeliaSim (detenido):
+\begin{lstlisting}[language=bash,columns=fullflexible,keepspaces=true]
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+pip install matplotlib Pillow pytest
+export COPPELIA_HOST=$(ip route show default | awk '{print $3}')
+export COPPELIA_PORT=23000
+python -m pytest -v
+python -u -m scripts.experimento_mapa \
+  --escena laberinto --modo hibrido --duracion 120 \
+  --v-base 2.5 --resolucion 0.05 \
+  --salida resultados/reproduccion/laberinto_hibrido_120s
+\end{lstlisting}
+La opción \texttt{--escena} es únicamente una etiqueta de resultados; no carga automáticamente la escena. Para reproducir la referencia se cambia \texttt{--modo hibrido} por \texttt{--modo reactivo} y se elige una salida distinta. La memoria V1 se activa con \texttt{--modo memoria} y los parámetros por defecto; la V2 añade \texttt{--intervalo-decision 5 --ventaja-min 0.30}. Los demás parámetros se consultan con \texttt{--help}. El comando \texttt{python generar\_resultados.py /ruta/a/resultados/mapas} (desde el directorio de la memoria) verifica los datos y vuelve a generar las tablas y las figuras comparativas.
+
+\end{document}

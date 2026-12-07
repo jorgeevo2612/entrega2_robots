@@ -1,0 +1,17 @@
+{
+  "escena": "laberinto",
+  "duracion_simulada_s": 120.00000178813934,
+  "v_base": 1.5,
+  "umbral_frontal_m": 0.35,
+  "escape": true,
+  "resolucion_m": 0.05,
+  "barridos": 2399,
+  "celdas_observadas": 6784,
+  "celdas_libres": 6443,
+  "celdas_ocupadas": 337,
+  "casi_choques": 0,
+  "activaciones_escape": 5,
+  "area_observadas_m2": 16.96,
+  "area_libres_m2": 16.1075,
+  "area_ocupadas_m2": 0.8425
+}
