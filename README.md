@@ -12,29 +12,49 @@ Práctica 2 de **Robots Autónomos**, Máster Universitario en Inteligencia Arti
 
 La práctica amplía el sistema de navegación de la primera entrega para construir un mapa de ocupación del entorno durante el movimiento del Pioneer P3DX y mejorar la exploración de regiones desconocidas. El robot utiliza los 16 sonares y la odometría de sus ruedas, sin recurrir a la posición global del simulador para navegar.
 
-El mapa se construye mediante una rejilla probabilística, las transformaciones reales de los sonares, el algoritmo de Bresenham y la actualización de probabilidades en log-odds. Se exporta en formato NumPy y PNG para poder reutilizarlo en la práctica 3. No se implementa SLAM completo ni planificación global de caminos.
+El mapa se construye mediante una rejilla probabilística, las transformaciones reales de los sonares, el algoritmo de Bresenham y la actualización de probabilidades en log-odds. Se exporta en formato NumPy y PNG para poder reutilizarlo en la práctica 3.
+
+Tras la presentación del 11 de diciembre el sistema se rehízo con un LiDAR (Hokuyo URG-04LX): la simulación corre en tiempo real y el mapa se actualiza en cada ciclo mientras el robot avanza, la pose se corrige sin usar la posición del simulador (autocalibración del giro, scan matching contra el mapa y referencia de paredes perpendiculares) y el robot explora por fronteras hasta terminar solo. **Es la versión que se entrega.** La versión con sonares se conserva porque es la que se presentó y la memoria la compara.
 
 ## Estructura del repositorio
 
 ```text
 entrega2_robots/
-├── core/                    # Comunicación con CoppeliaSim y acceso al Pioneer
-├── scenes/                  # Escenas de simulación reutilizadas de la P1
+├── core/                      # Comunicación con CoppeliaSim y acceso al Pioneer (profesor)
+├── scenes/                    # escenario_casa.ttt, laberinto.ttt y escenas del profesor
 ├── scripts/
-│   ├── controladores.py     # Reglas, odometría y escape de la P1
-│   ├── geometria_sonar.py   # Transformaciones de los 16 sonares
-│   ├── mapa_ocupacion.py    # Rejilla probabilística y exportación
-│   ├── exploracion.py       # Memoria espacial y controlador híbrido
-│   ├── experimento_mapa.py  # Ejecución sincronizada y registro de resultados
-│   └── replay_mapa.py       # Reconstrucción aproximada desde CSV de la P1
-├── tests/                   # Pruebas unitarias de mapeado y exploración
-├── resultados/mapas/        # Resultados originales de la P2
-├── report_p2/               # Memoria, figuras, tablas y código LaTeX
+│   │  # Comunes
+│   ├── controladores.py       # Reglas, odometría y escape de la P1
+│   ├── mapa_ocupacion.py      # Rejilla probabilística log-odds y exportación
+│   │  # Versión LiDAR (entregada)
+│   ├── lidar_sensor.py        # Lectura y transformación del Hokuyo
+│   ├── mapa_lidar.py          # Integración vectorizada de escaneos
+│   ├── scan_matching.py       # Corrección de pose
+│   ├── fronteras.py           # Fronteras, BFS y elección de objetivo
+│   ├── navegacion.py          # Seguimiento del camino y capa reactiva
+│   ├── explorador.py          # Ciclo de decisión (independiente del simulador)
+│   ├── explorar_lidar.py      # Bucle en tiempo real con CoppeliaSim
+│   │  # Versión con sonares (presentada)
+│   ├── geometria_sonar.py     # Transformaciones de los 16 sonares
+│   ├── exploracion.py         # Memoria espacial y controlador híbrido
+│   ├── experimento_mapa.py    # Ejecución y registro de resultados
+│   ├── replay_mapa.py         # Reconstrucción aproximada desde CSV de la P1
+│   │  # Utilidades
+│   ├── plano_casa.py          # Plano de la casa (7 habitaciones)
+│   ├── crear_escenario_casa.py# Construye escenario_casa en CoppeliaSim
+│   ├── diag_lidar.py          # Comprobación del LiDAR antes de explorar
+│   ├── evaluar_lidar.py       # Error frente a la pose real y figuras
+│   └── secuencia_mapa.py      # Figura con 4 instantes del mapa
+├── tests/                     # Pruebas unitarias y simulación 2D sin Coppelia
+├── resultados/lidar/          # Ejecuciones LiDAR de la memoria
+├── resultados/mapas/          # Ejecuciones con sonares
+├── resultados_p1/             # CSV de la P1 (para replay_mapa.py)
+├── report_p2/                 # Memoria, figuras, tablas y código LaTeX
 ├── pyproject.toml
 └── README.md
 ```
 
-También se conservan los scripts originales de la primera práctica.
+`avoid.py`, `braitenberg.py`, `camera.py` y `lidar.py` son los ejemplos originales del profesor.
 
 ## Instalación
 
@@ -136,7 +156,30 @@ La rejilla de ocupación ocupa 30 × 30 m; a 5 cm tiene 600 × 600 celdas. Las p
 
 El array está indexado como `[fila_y, columna_x]`, con la fila cero en el menor valor de y. El PNG tiene las filas invertidas para mostrar el eje y positivo hacia arriba. El origen del sistema odométrico es la pose inicial del robot, no el marco global de la escena. El origen de la rejilla se guarda en el JSON de metadatos. Para planificar posteriormente deben considerarse la huella del robot, el espacio desconocido y la incertidumbre de la odometría.
 
-## Resultados principales
+## Versión LiDAR (entregada)
+
+Con la escena (`scenes/escenario_casa.ttt` o `scenes/laberinto.ttt`) abierta en CoppeliaSim y la simulación detenida:
+
+```bash
+python -m scripts.diag_lidar                      # una vez por escena
+python -m scripts.explorar_lidar --escena casa --duracion 400 --salida resultados/lidar/casa
+python -m scripts.evaluar_lidar resultados/lidar/casa
+python -m scripts.secuencia_mapa resultados/lidar/casa
+```
+
+Las variantes de la memoria se obtienen con `--sin-correccion` (solo odometría) y `--sin-manhattan`. Sin simulador, `python -m tests.sim_exploracion --salida /tmp/sim` ejecuta el mismo explorador en una casa 2D sintética.
+
+Resultados en la casa (error de la pose estimada frente a la real):
+
+| Configuración | Error medio (m) | Giro final (°) | Fin (s) | Área (m²) |
+| --- | ---: | ---: | ---: | ---: |
+| Solo odometría | 6,99 | 148,1 | no termina | 209 |
+| Sin referencia de paredes | 0,19 | 48,8 | 172 | 122 |
+| Versión final (4 de 5 ejecuciones) | 0,14–0,35 | 0,6–1,7 | 309–344 | 140–141 |
+
+En el laberinto termina en 44 s con 42,6 m² observados (0,12 m de error medio). La quinta ejecución en la casa falló al patinar contra la escalera, que el LiDAR 2D no ve; se analiza en la memoria.
+
+## Resultados de la versión con sonares
 
 Comparación del controlador reactivo definitivo y el híbrido con velocidad base de 2,5 rad/s, resolución de 5 cm y escape activado:
 
@@ -157,7 +200,7 @@ python -m compileall core scripts tests
 python -m pytest -v
 ```
 
-La versión final supera 23 pruebas que verifican Bresenham, conversiones de coordenadas, actualización probabilística, proyección de rayos, registro de visitas, selección de direcciones, estancamiento y comportamiento del controlador híbrido. No requieren ejecutar el simulador.
+Las 28 pruebas verifican, en la versión con sonares, Bresenham, conversiones de coordenadas, actualización probabilística, proyección de rayos, registro de visitas, selección de direcciones, estancamiento y comportamiento del controlador híbrido y, en la versión LiDAR, integración de escaneos, fronteras y scan matching. No requieren ejecutar el simulador.
 
 Para comprobar la geometría con CoppeliaSim abierto y la escena cargada:
 
@@ -183,4 +226,4 @@ Para compilar se necesita una instalación LaTeX con los paquetes utilizados por
 
 Se conserva la licencia GPL-3.0-or-later del código base de Javier de Lope Asiaín y los avisos originales del repositorio. La implementación de mapeado y exploración toma como referencia los apuntes de *Spatial Representations for Robot Navigation Systems* (Nik Swoboda), *The Cartographer*, *SLAM* y *Filtro de Kalman* (Javier de Lope Asiaín), además de la memoria de la P1.
 
-Se ha utilizado ChatGPT como herramienta de asistencia en el desarrollo, la preparación de pruebas y la documentación. Los experimentos se han realizado en CoppeliaSim en el entorno de trabajo del proyecto.
+Se han utilizado ChatGPT y Claude (Anthropic) como asistentes para interpretar resultados, concretar la solución, escribir buena parte del código y redactar parte de la documentación. Las decisiones de diseño, las escenas y todas las ejecuciones en CoppeliaSim son del grupo (ver el apartado correspondiente de la memoria).
