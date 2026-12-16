@@ -1,0 +1,33 @@
+{
+  "escena": "laberinto",
+  "motivo_fin": "exploracion_completa",
+  "duracion_simulada_s": 43.6,
+  "scan_matching": true,
+  "ciclos": 371,
+  "frecuencia_media_hz": 8.54,
+  "factor_tiempo_real": 1.0,
+  "ciclos_por_segundo_simulado": 8.51,
+  "tiempo_ciclo_ms": {
+    "media": 117.13,
+    "p95": 150.68
+  },
+  "resolucion_m": 0.05,
+  "paso_rayos": 2,
+  "v_max_m_s": 0.25,
+  "utilidad": {
+    "d0": 3.0,
+    "w_dir": 0.5,
+    "g_rincon": 0.5,
+    "w_visitas": 0.3
+  },
+  "area_observada_m2": 42.555,
+  "area_libre_m2": 39.898,
+  "distancia_odometrica_m": 9.293,
+  "objetivos_elegidos": 5,
+  "objetivos_descartados": 0,
+  "correcciones_aceptadas": 210,
+  "factor_giro_autocalibrado": 0.901,
+  "manhattan": true,
+  "giro_inicial_mapa_rad": -0.53625,
+  "intentos_correccion": 368
+}

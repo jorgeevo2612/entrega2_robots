@@ -1,0 +1,33 @@
+{
+  "escena": "casa",
+  "motivo_fin": "exploracion_completa",
+  "duracion_simulada_s": 308.65,
+  "scan_matching": true,
+  "ciclos": 2287,
+  "frecuencia_media_hz": 7.42,
+  "factor_tiempo_real": 1.0,
+  "ciclos_por_segundo_simulado": 7.41,
+  "tiempo_ciclo_ms": {
+    "media": 134.71,
+    "p95": 189.11
+  },
+  "resolucion_m": 0.05,
+  "paso_rayos": 2,
+  "v_max_m_s": 0.25,
+  "utilidad": {
+    "d0": 3.0,
+    "w_dir": 0.5,
+    "g_rincon": 0.6,
+    "w_visitas": 0.3
+  },
+  "area_observada_m2": 140.425,
+  "area_libre_m2": 131.633,
+  "distancia_odometrica_m": 65.667,
+  "objetivos_elegidos": 15,
+  "objetivos_descartados": 1,
+  "correcciones_aceptadas": 1541,
+  "factor_giro_autocalibrado": 0.905,
+  "manhattan": true,
+  "giro_inicial_mapa_rad": 0.03264,
+  "intentos_correccion": 2283
+}

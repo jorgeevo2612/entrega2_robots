@@ -1,0 +1,19 @@
+{
+  "odometria": {
+    "error_final_m": 8.778,
+    "error_medio_m": 5.19,
+    "error_max_m": 11.717,
+    "error_final_grados": 142.88
+  },
+  "estimada": {
+    "error_final_m": 0.128,
+    "error_medio_m": 0.186,
+    "error_max_m": 0.424,
+    "error_final_grados": 1.3
+  },
+  "f1_paredes_5cm": {
+    "Solo odometr\u00eda": 0.063,
+    "Scan matching": 0.536,
+    "Pose real (referencia)": 1.0
+  }
+}

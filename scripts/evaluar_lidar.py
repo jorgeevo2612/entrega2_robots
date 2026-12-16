@@ -123,7 +123,7 @@ def main():
             x.grid(alpha=.3)
             x.legend()
         fig.tight_layout()
-        fig.savefig(carpeta / 'error_pose.png', dpi=150)
+        fig.savefig(carpeta / 'error_pose.png', dpi=150, bbox_inches='tight', pad_inches=0.15)
         plt.close(fig)
 
         if (carpeta / 'escaneos.npz').exists():
@@ -160,7 +160,7 @@ def main():
                 x.axis('off')
                 res.setdefault('f1_paredes_5cm', {})[nombre] = round(float(jac), 3)
             fig.tight_layout()
-            fig.savefig(carpeta / 'mapas_comparados.png', dpi=150)
+            fig.savefig(carpeta / 'mapas_comparados.png', dpi=150, bbox_inches='tight', pad_inches=0.15)
             plt.close(fig)
         (carpeta / 'evaluacion.json').write_text(json.dumps(res, indent=2) + '\n')
         print(carpeta, json.dumps(res, indent=2))

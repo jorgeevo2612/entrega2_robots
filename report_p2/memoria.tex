@@ -47,6 +47,9 @@
 
 
 % Dos o cuatro capturas en rejilla
+% Marca para las capturas que faltan por hacer
+\newcommand{\capturaaqui}[1]{\par\noindent\fcolorbox{red}{red!5}{\parbox{.95\linewidth}{\textbf{\color{red}*CAPTURA AQUI*}: #1}}\par}
+
 \newcommand{\captura}[2]{\begin{minipage}[t]{0.48\linewidth}\centering\includegraphics[width=\linewidth,height=6.2cm,keepaspectratio]{#1}\\[-2pt]{\small #2}\end{minipage}}
 
 \lstset{
@@ -63,7 +66,7 @@
 \newcommand{\Curso}{Máster Universitario en Inteligencia Artificial · Curso 2026-27}
 \newcommand{\TituloTrabajo}{A2. Construcción de mapas}
 \newcommand{\SubtituloTrabajo}{Entrega 2: Mapeado probabilístico y exploración del entorno}
-\newcommand{\Fecha}{7 de diciembre de 2026}
+\newcommand{\Fecha}{20 de diciembre de 2026}
 \newcommand{\AutoresEmails}{%
   Gómez Hernández, Marco & \texttt{marco.gomezhernandez@alumnos.upm.es} \\
   Inclan Alfonso, Roberto & \texttt{roberto.inclan@alumnos.upm.es} \\
@@ -122,224 +125,166 @@
 
 \section{Introducción y objetivos}
 
-En la primera práctica desarrollamos un sistema de navegación reactiva para el Pioneer P3DX~\cite{p1}. Aunque el robot era capaz de desplazarse evitando obstáculos, sus decisiones dependían fundamentalmente de las lecturas instantáneas de los sonares. En consecuencia, podía volver a recorrer las mismas regiones sin adquirir apenas información nueva. La maniobra de escape basada en odometría resolvía algunos bloqueos locales, pero no distinguía necesariamente entre un atasco físico y una exploración poco productiva.
+En la primera práctica desarrollamos un sistema de navegación reactiva para el Pioneer P3DX~\cite{p1}. En esta segunda entrega el objetivo es que el robot construya un mapa de ocupación probabilístico mientras explora, evite quedarse atrapado en zonas o habitaciones y guarde el mapa como array y como mapa de bits para la tercera práctica.
 
-En esta segunda entrega se amplía aquel controlador con una representación espacial del entorno que se construye durante la navegación. Los objetivos son obtener un mapa de ocupación a partir de los sensores de distancia y la odometría, mejorar la capacidad de explorar regiones desconocidas y guardar el mapa en un formato que pueda utilizarse en la siguiente práctica. Se comparan varias estrategias en dos escenarios y se estudia la influencia de la velocidad, la resolución y los parámetros de exploración.
+La memoria tiene dos partes. La sección~\ref{sec:sonar} resume la versión que presentamos en clase el 11 de diciembre, basada en los 16 sonares. Salimos de la presentación con tres críticas de los profesores que, siendo sinceros, eran justas: la deriva de la odometría, el alcance insuficiente de los sonares y que el bucle síncrono (congelar la simulación y escanear cada 0,05~s) no es realista. En vez de ir tapando agujeros, decidimos rehacerlo casi todo. La sección~\ref{sec:lidar} cuenta cómo: un LiDAR, un bucle en tiempo real, corrección de la pose sin usar la posición del simulador y exploración por fronteras. Es la versión que entregamos.
 
-No se parte de un mapa conocido ni se utiliza la pose global del simulador para tomar decisiones. La solución es un sistema de mapeado con odometría, no un algoritmo SLAM completo: no se realiza una corrección de la trayectoria mediante cierre de bucles. La planificación de caminos sobre el mapa se reserva para la tercera práctica.
+En ninguna de las dos versiones el robot conoce el mapa ni usa la pose global del simulador para decidir. La pose real solo se lee para \emph{evaluar} los resultados a posteriori. La idea que nos guió desde el principio fue la de un robot aspirador que alguien deja en una casa que no conoce: tiene que apañarse con lo que ve y con lo que recuerda.
 
-\section{Entorno de trabajo y arquitectura}
+\section{Entorno de trabajo}
 
-Se mantiene el robot Pioneer P3DX y la comunicación con CoppeliaSim mediante la ZMQ Remote API del repositorio de partida del profesor. En las ejecuciones de esta entrega el cliente Python (3.14.4) se ejecutó en un entorno virtual de WSL, mientras el simulador estaba abierto en Windows. Para resolver la comunicación entre ambos sistemas se parametrizó la dirección del servidor mediante las variables de entorno \texttt{COPPELIA\_HOST} y \texttt{COPPELIA\_PORT}, con el puerto 23000 por defecto.
-
-La implementación separa las comunicaciones, la estimación de la pose, la construcción del mapa y la selección del movimiento. El módulo \texttt{geometria\_sonar.py} obtiene las transformaciones de los sensores respecto al robot; \texttt{controladores.py} conserva la odometría y las reglas de la primera entrega; \texttt{mapa\_ocupacion.py} mantiene la rejilla probabilística; \texttt{exploracion.py} incorpora la memoria espacial, y \texttt{experimento\_mapa.py} coordina el conjunto y registra las medidas.
-
-El ciclo principal utiliza el modo de ejecución por pasos (\emph{stepping}). Tras iniciar la simulación y realizar un primer paso, se leen los encoders y los 16 sonares, se actualizan el mapa y la memoria de visitas, se calcula la acción y se envían las velocidades a las ruedas. A continuación se ordena un nuevo paso al simulador. Este procedimiento evita que el tiempo de simulación avance de manera independiente mientras se están procesando las lecturas. El paso observado es de 0,05 s; las ejecuciones de 120 y 300 s registran 2399 y 5999 barridos, respectivamente.
-
-\begin{figure}[H]
-\centering
-\setlength{\fboxsep}{7pt}
-\fbox{\parbox{.86\linewidth}{\centering Encoders $\longrightarrow$ Odometría $\longrightarrow$ Pose estimada\\[4pt] Sonares $\longrightarrow$ Transformación de rayos $\longrightarrow$ Mapa\\[4pt] Pose + mapa $\longrightarrow$ Memoria de visitas y progreso\\[4pt] Lecturas + memoria $\longrightarrow$ Controlador / escape\\[4pt] Velocidades de ruedas $\longrightarrow$ Paso de simulación}}
-\caption{Flujo de información en el cliente de la segunda práctica. La pose y las lecturas se obtienen antes de ordenar el siguiente paso.}
-\end{figure}
-
-\section{Construcción del mapa de ocupación}
-
-\subsection{Representación del espacio}
-
-Se ha elegido una rejilla métrica uniforme de ocupación, siguiendo la representación explicada en los apuntes de Swoboda~\cite{swoboda}. Frente a una rejilla binaria, una representación probabilística permite conservar el grado de incertidumbre de las observaciones y combinar sucesivas lecturas. Se utiliza una matriz de 30 $\times$ 30 m, centrada en la pose inicial del robot. Con una resolución $r_m=0,05$ m, la matriz contiene 600 filas y 600 columnas. Se trata de un margen suficiente para los escenarios probados, no de una estimación del tamaño físico del entorno.
-
-El valor inicial de cada celda es $p=0,5$. Las celdas con $p\leq 0,35$ se clasifican como libres, y aquellas con $p\geq 0,65$ como ocupadas. Los valores intermedios se consideran inciertos. Adicionalmente se guarda una máscara de observaciones para distinguir las celdas nunca medidas de las que han recibido evidencias contradictorias. En la imagen del mapa, blanco representa una probabilidad de ocupación baja, negro una alta y gris una probabilidad intermedia.
-
-\subsection{Odometría y marco de referencia}
-
-La pose se expresa como $(x,y,\theta)$ en un sistema de referencia cuyo origen es el punto medio entre las ruedas en la posición inicial; el eje $x$ apunta hacia delante y el eje $y$ hacia la izquierda. Se recupera el cálculo odométrico de la primera práctica. Si $\Delta\phi_r$ y $\Delta\phi_l$ son los incrementos angulares de los encoders, normalizados en $[-\pi,\pi]$, se obtiene
-\begin{align*}
- \Delta s_r&=R\Delta\phi_r, & \Delta s_l&=R\Delta\phi_l,\\
- \Delta s&=\frac{\Delta s_r+\Delta s_l}{2}, & \Delta\theta&=\frac{\Delta s_r-\Delta s_l}{b},\\
- x_t&=x_{t-1}+\Delta s\cos(\theta_{t-1}+\Delta\theta/2),\\
- y_t&=y_{t-1}+\Delta s\sin(\theta_{t-1}+\Delta\theta/2),\\
- \theta_t&=\operatorname{atan2}(\sin(\theta_{t-1}+\Delta\theta),\cos(\theta_{t-1}+\Delta\theta)).
-\end{align*}
-El radio de rueda utilizado es $R=0,0975$ m y la separación $b=0,331$ m. La integración con el ángulo medio es una aproximación adecuada para pequeños incrementos. La distancia odométrica acumulada es $\sum_t |\Delta s_t|$. Este procedimiento no corrige el deslizamiento ni la deriva acumulada. Los apuntes de Kalman~\cite{kalman} y SLAM~\cite{slam} permiten contextualizar esta limitación, pero no se ha introducido un filtro que necesite medidas de posición no disponibles en nuestro sistema.
-
-\subsection{Geometría de los sonares y transformación de rayos}
-
-Una primera comprobación del algoritmo se realizó a partir de los CSV de la P1, proyectando las distancias según el eje central de cada sonar desde el origen del robot. Se obtuvieron 4763 celdas observadas en la escena simple y 8242 en el laberinto. Estas reconstrucciones sirvieron como prueba inicial, pero no son una comparación controlada con los experimentos en tiempo real: se utilizaron trayectorias y frecuencias de muestreo distintas.
-
-En la versión definitiva se consultan las transformaciones de cada sensor respecto a la base del Pioneer y las posiciones relativas de las ruedas. Se construye un sistema ortonormal con el eje lateral definido por las ruedas, el eje frontal obtenido de los sonares centrales y el eje vertical mediante el producto vectorial. Los ángulos obtenidos coinciden con los de la primera práctica, con una diferencia máxima de aproximadamente $0,05^\circ$ en la comprobación realizada. Los sensores traseros 11 y 12 están a unos 25,8 cm por detrás del eje de las ruedas; ignorar ese desplazamiento podría producir errores apreciables en la ubicación de las paredes.
-
-Para un sonar $i$ de posición $o_i$ y matriz de orientación $R_i$ en el marco del robot, el extremo del rayo es $h_i=o_i+R_i q_i$. Si existe detección, $q_i$ es el punto tridimensional devuelto por la API en el marco del sensor; si no existe, se utiliza $(0,0,1)$ m como extremo nominal de un rayo libre. Se proyectan el origen y el extremo al plano horizontal y se transforman al marco del mapa con
+Se usa CoppeliaSim Edu 4.10 con la ZMQ Remote API del repositorio de partida del profesor. El cliente Python se ejecuta en WSL contra el simulador abierto en Windows; la dirección se configura con \texttt{COPPELIA\_HOST} y \texttt{COPPELIA\_PORT} (puerto 23000). La odometría es la de la P1: radio de rueda $R=0{,}0975$~m, separación $b=0{,}331$~m e integración con el ángulo medio,
 \[
- T_\xi(p)=\begin{pmatrix}\cos\theta&-\sin\theta\\\sin\theta&\cos\theta\end{pmatrix}p+\begin{pmatrix}x\\y\end{pmatrix}.
+ \Delta s=\tfrac{R(\Delta\phi_r+\Delta\phi_l)}{2},\quad \Delta\theta=\tfrac{R(\Delta\phi_r-\Delta\phi_l)}{b},\quad
+ \begin{cases}x_t=x_{t-1}+\Delta s\cos(\theta_{t-1}+\Delta\theta/2)\\ y_t=y_{t-1}+\Delta s\sin(\theta_{t-1}+\Delta\theta/2)\\ \theta_t=\theta_{t-1}+\Delta\theta.\end{cases}
 \]
-La transformación es análoga a la descrita en los apuntes de Cartographer~\cite{cartographer}. A diferencia de la reconstrucción preliminar, la detección se identifica mediante la bandera explícita del sensor y no por la distancia. El alcance de 1 m para los rayos sin detección es el valor nominal heredado del cliente de la P1; no se ha calibrado experimentalmente. Además, el modelo de rayo no representa todo el cono acústico.
 
-\subsection{Discretización y actualización probabilística}
+El mapa es en ambas versiones una rejilla de $30\times30$~m con celdas de 5~cm ($600\times600$), centrada en la pose inicial~\cite{swoboda}. Cada celda guarda el logaritmo de la razón de ocupación, $L=\log\frac{p}{1-p}$, con prior $p=0{,}5$. Una observación libre suma $\log\frac{0{,}3}{0{,}7}\approx-0{,}85$ y una ocupada $+0{,}85$, con saturación en $[-5,5]$ para que el mapa pueda corregirse. Las celdas con $p\le0{,}35$ son libres, con $p\ge0{,}65$ ocupadas, y una máscara aparte distingue las nunca observadas. En cada lectura se calculan los conjuntos de celdas libres $F$ y ocupadas $H$ y se actualizan $F\setminus H$ y $H$ una sola vez, como en Cartographer~\cite{cartographer}.
 
-Dado un punto $(x,y)$ en coordenadas métricas, sus índices de columna y fila son
-\[
- c=\left\lfloor\frac{x-o_x}{r_m}\right\rfloor,\qquad
- f=\left\lfloor\frac{y-o_y}{r_m}\right\rfloor,
-\]
-con $(o_x,o_y)$ el origen inferior izquierdo de la rejilla. El algoritmo entero de Bresenham recorre el segmento discretizado entre el origen y el extremo del rayo. Si hay detección, se considera libre el tramo previo al extremo, y ocupado el extremo. Si no hay detección, todas las celdas recorridas se consideran libres. Se ignoran las celdas fuera de los límites.
+Cada ejecución guarda \texttt{mapa\_ocupacion.npy} (probabilidades, fila $y$ y columna $x$), \texttt{mapa\_ocupacion.png}, \texttt{observadas.npy} y \texttt{mapa\_metadata.json} (resolución, origen y umbrales). Para la P3 se usará el array, que conserva las probabilidades.
 
-Por cada barrido se construyen dos conjuntos de celdas, libres $F$ y ocupadas $H$. Para impedir que una celda se actualice varias veces por lecturas solapadas del mismo barrido, se actualizan únicamente $F\setminus H$ y $H$. En caso de conflicto tiene prioridad la ocupación. Es la misma idea de conjuntos disjuntos de \emph{hits} y \emph{misses} descrita en Cartographer~\cite{cartographer}, adaptada a los sonares y a un único mapa global.
+\section{Versión presentada: sonares y bucle síncrono}\label{sec:sonar}
 
-En lugar de operar directamente con probabilidades, se almacena el logaritmo de las razones de ocupación (\emph{log-odds}):
-\[
- L=\log\frac{p}{1-p},\qquad p=\frac{1}{1+\exp(-L)}.
-\]
-Con prior $p_0=0,5$ se tiene $L_0=0$. El modelo inverso elegido asigna $p_F=0,30$ para evidencia libre y $p_H=0,70$ para evidencia ocupada, de modo que cada actualización suma aproximadamente $-0,8473$ o $+0,8473$, respectivamente. El valor se limita al intervalo $[-5,5]$. La saturación evita un crecimiento indefinido de la confianza y permite que nuevas observaciones modifiquen la clasificación anterior. Estos parámetros son heurísticos; no proceden de una calibración estadística del sonar y las observaciones consecutivas no son independientes.
+Los rayos de los 16 sonares se transforman al marco del mapa con la pose odométrica y la posición real de cada sensor en el robot (los traseros están 25,8~cm por detrás del eje de las ruedas). Las celdas se recorren con Bresenham: el tramo previo al impacto se marca libre y el extremo ocupado. Sin detección, se marca libre hasta 1~m. El bucle trabaja por pasos: lee sensores, actualiza el mapa, decide y ordena un paso de 50~ms.
 
-\subsection{Almacenamiento para la tercera práctica}
+Para explorar se compararon el controlador reactivo de la P1, dos versiones con memoria de celdas visitadas que puntúan rumbos según espacio libre, celdas desconocidas y visitas, y un controlador \emph{híbrido}. El híbrido usa las reglas de la P1 mientras el área observada crece y, si en 12~s no aumenta al menos 0,2~m$^2$, gira hacia el rumbo con más zona desconocida y menos visitada.
 
-Cada ejecución exporta los siguientes archivos principales:
-\begin{itemize}[nosep]
- \item \texttt{mapa\_ocupacion.npy}: matriz de probabilidades en formato NumPy, indexada como fila $y$, columna $x$; la fila cero corresponde al menor $y$.
- \item \texttt{mapa\_ocupacion.png}: mapa de bits en escala de grises, con el eje $y$ positivo hacia arriba (orden de filas invertido respecto al array).
- \item \texttt{observadas.npy} y \texttt{mapa\_metadata.json}: máscara, resolución, dimensiones, origen, marco de referencia y umbrales de clasificación.
- \item \texttt{vista\_mapa.png}, \texttt{visitas.npy}, \texttt{trayectoria.csv}, \texttt{geometria\_sonar.json} y \texttt{resumen.json}: visualización y datos de evaluación (el mapa de visitas se guarda desde la versión que incorpora memoria).
-\end{itemize}
-Para la siguiente práctica se utilizará preferentemente el array, ya que mantiene los valores probabilísticos sin cuantización a 8 bits. Será necesario tener en cuenta el tamaño del robot y las regiones desconocidas al obtener un mapa de navegación; la inflación de obstáculos y la planificación no se realizan en esta entrega.
-
-\section{Estrategias de exploración}
-
-\subsection{Controlador reactivo de referencia}
-
-Se reutiliza el controlador de reglas mejoradas de la P1. Si la distancia mínima frontal (sonares 2 a 5) es menor que 0,35 m, se gira sobre el propio eje hacia el lado con mayor suma de distancias, manteniendo el sentido hasta liberar el frente. Si hay un obstáculo lateral (umbral de 0,25 m), se gira suavemente hacia el lado contrario. En ausencia de obstáculos se avanza a la velocidad base, reducida proporcionalmente cuando el frente se encuentra a menos de 0,8 m (con un mínimo de $0,3v_{base}$).
-
-La maniobra de escape original comprueba si el desplazamiento neto en una ventana de 3 s es inferior a 0,10 m (se exige al menos el 90\% de la ventana). Si detecta el atasco ordena retroceder y girar. Sus tiempos nominales son 1 s de retroceso y 1,2 s de giro, a 1 rad/s. Durante el retroceso comprueba los sonares traseros 9 a 14, pero la orden inicial de retroceso no realiza esa comprobación. Este comportamiento se conserva en el modo reactivo para mantener la referencia experimental.
-
-\subsection{Memoria espacial y selección del rumbo}
-
-El nuevo controlador incorpora una segunda rejilla de 0,25 m de resolución, independiente del mapa de ocupación. Cada entrada en una celda distinta incrementa su contador, incluida la primera posición. Si ya había sido visitada, se registra una revisita. Permanecer en la misma celda durante varios ciclos no aumenta el contador. Con esto se evita medir como revisitas los simples periodos de espera.
-
-Para un rumbo candidato $d$, se calcula la distancia mínima de los sonares situados a $\pm30^\circ$ respecto a él, acotada a 1 m. Se descartan sectores con menos de $\max(0,38,\text{umbral frontal})$ m disponibles o si el eje del avance previsto cruza una celda conocida como ocupada. Se examina un alcance máximo de 0,9 m. La función de puntuación es
-\[
- S(d)=0,45 F(d)+0,90 N(d)-0,70 V(d)-0,12\frac{|d|}{\pi},
-\]
-siendo $d$ el ángulo relativo en radianes. $F$ es el espacio disponible, $N$ la proporción media de celdas no observadas en vecindades de los puntos a 0,35, 0,65 y 0,9 m (limitadas por el alcance disponible), y $V$ la media de $1-e^{-n}$ para los contadores de visitas de esos puntos. Las vecindades tienen un radio discreto de $\lceil0,30/r_m\rceil$ celdas por eje. La penalización de giro reduce cambios innecesarios de rumbo. Esta comprobación local no equivale a verificar una trayectoria para toda la huella del robot.
-
-\subsection{Detección de estancamiento exploratorio}
-
-Un robot que se mueve continuamente puede estar recorriendo una región ya conocida. Por ello, además del atasco físico se mide la variación del área observada $A(t)=r_m^2\sum_{f,c}\mathbf{1}_{\mathrm{observada}}(f,c)$. Se almacena una muestra aproximadamente cada segundo y se considera que hay estancamiento si el incremento en una ventana de al menos 12 s es menor de 0,20 m$^2$.
-
-La estrategia con memoria activa (V1) considera cambios de rumbo tanto durante el estancamiento como ante obstáculos y, cuando el frente está libre, si una alternativa mejora suficientemente la puntuación de avanzar recto. El intervalo mínimo entre decisiones es 3 s y la ventaja mínima de puntuación es 0,15. La V2 cambia simultáneamente estos parámetros a 5 s y 0,30 para estudiar si reducir los cambios de dirección favorece la exploración. El resto de los pesos se mantiene.
-
-Ambas versiones utilizan un escape modificado que distingue el giro de la ausencia de desplazamiento: si el giro angular acumulado alcanza o supera 25$^\circ$ no se interpreta esa ventana como atasco. También se comprueban los ocho sonares traseros antes de iniciar la marcha atrás (mínimo superior a 0,20 m). Esta modificación impide comparar directamente el número de escapes de las versiones con memoria como si se tratara del mismo detector.
-
-\subsection{Controlador híbrido seleccionado}
-
-Los primeros ensayos mostraron que intervenir frecuentemente podía alterar recorridos que ya estaban siendo productivos. Se desarrolló por tanto un controlador híbrido que delega en las reglas de la P1 mientras se descubra espacio nuevo. Solo cuando se detecta estancamiento considera los rumbos $\{50,-50,90,-90,130,-130,180\}^\circ$ y selecciona el de mayor puntuación entre los admisibles. Si no existe ninguno, continúa con las reglas. Durante el giro se mantiene un objetivo angular odométrico, con tolerancia de $10^\circ$ y un máximo de 6,5 s; si se registra una distancia inferior a 0,08 m se cancela el giro exploratorio. Al concluir se reinicia la ventana de progreso.
-
-El híbrido conserva el escape original de la P1, salvo que se omite su actualización durante los giros exploratorios deliberados y se limpia el historial de posiciones en esos giros. De este modo se reduce la confusión entre una maniobra voluntaria y un bloqueo. No se garantiza que el robot pueda salir de cualquier habitación: la estrategia es local, no calcula caminos globales ni demuestra completitud.
-
-\section{Entornos y metodología experimental}
-
-Se reutilizaron las escenas de la primera práctica: \texttt{pioneer-simple.ttt}, con un recinto de aproximadamente 5 $\times$ 5 m, y \texttt{laberinto.ttt}, con pasillos, esquinas y regiones comunicadas. La segunda escena permite estudiar mejor las limitaciones de un controlador que solo dispone de información local. Las capturas de la figura~\ref{fig:escenas} se recuperan de la memoria de la P1 como referencia visual de las escenas utilizadas.
-\begin{figure}[H]\centering
-\captura{escena_simple.png}{Escena simple}\hfill\captura{escena_laberinto.png}{Laberinto}
-\caption{Entornos de simulación reutilizados de la P1.}\label{fig:escenas}
-\end{figure}
-
-Las pruebas se realizaron con un tiempo simulado fijo y un mapa inicialmente desconocido. Se cargó la escena correspondiente antes de las ejecuciones comparativas. Se mantuvo el umbral frontal de 0,35 m y se utilizó el escape en todas las pruebas; los parámetros de exploración se variaron según el bloque experimental. Se distinguen cuatro bloques:
-\begin{itemize}[nosep]
-\item Controlador reactivo con velocidades base de 1,5 y 2,5 rad/s durante 120 s en ambos escenarios.
-\item Comparación a 2,5 rad/s de las versiones reactiva, memoria V1, memoria V2 e híbrida durante 120 s; se toma como referencia reactiva la repetición con el script definitivo que registra las revisitas.
-\item Influencia de la resolución (5, 10 y 20 cm) con el híbrido en el laberinto durante 120 s.
-\item Comparación prolongada de reactivo e híbrido en el laberinto durante 300 s, a 2,5 rad/s y 5 cm de resolución.
-\end{itemize}
-
-Las métricas principales son el área observada y el número de regiones distintas visitadas. Se registran también la distancia odométrica, las revisitas, su proporción respecto a las entradas, las maniobras de escape y los giros exploratorios. Se cuenta un episodio de proximidad crítica (\emph{casi choque}) cuando la distancia mínima medida por los sonares pasa de ser mayor o igual a 0,08 m a ser inferior a dicho umbral. Esta métrica no es una comprobación directa de contacto físico. Las distancias mínimas de los experimentos ($d_{\min}$) se han recalculado a partir de los CSV como el mínimo de todas las lecturas registradas durante cada ejecución. El área observada es superficie discretizada estimada, no un porcentaje de cobertura real del escenario.
-
-\section{Resultados}
-
-\subsection{Influencia de la velocidad}
-
-\begin{table}[H]\centering\small
-\begin{tabular}{lrrrrr}\toprule
-Escena & $v_{base}$ (rad/s)& Celdas & Área (m$^2$)& Escapes & $d_{min}$ (m)\\\midrule
-\input{tablas/velocidad.tex}\end{tabular}
-\caption{Primeros ensayos reactivos de 120 s, con resolución de 5 cm.}\end{table}
-
-En las dos escenas la velocidad base de 2,5 rad/s permite observar más espacio que la de 1,5 rad/s, sin registrar episodios de proximidad crítica. La superficie aumenta aproximadamente un 44,5\% en la escena simple y un 36,8\% en el laberinto. Se elige por tanto la velocidad de 2,5 rad/s para comparar los controladores. No se concluye que esta velocidad sea óptima para cualquier escenario.
-
-\subsection{Comparación de estrategias a 120 segundos}
-
-\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{lrrrrrrrr}\toprule
-Modo & Celdas & Área & Dist. & Rev. & Rev. (\%) & Esc. & Giros & $d_{min}$\\
- & & (m$^2$)&(m)&&&&&(m)\\\midrule
-\input{tablas/simple.tex}\end{tabular}
-\caption{Escena simple. Giros: maniobras exploratorias; Esc.: activaciones del escape; Rev.: revisitas.}\end{table}
 \begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{lrrrrrrrr}\toprule
 Modo & Celdas & Área & Dist. & Rev. & Rev. (\%) & Esc. & Giros & $d_{min}$\\
  & & (m$^2$)&(m)&&&&&(m)\\\midrule
 \input{tablas/laberinto.tex}\end{tabular}
-\caption{Escena laberinto. Misma configuración y definición de métricas que en la escena simple.}\end{table}
+\caption{Versión con sonares en el laberinto (120~s, 2,5~rad/s, celdas de 5~cm). Rev.: revisitas; Esc.: escapes; Giros: giros exploratorios.}\label{tab:sonar}\end{table}
 
-El controlador con memoria V1 no supera al reactivo en superficie observada. La V2 reduce los giros exploratorios (de 20 a 13 en la escena simple y de 16 a 8 en el laberinto), pero observa todavía menos superficie y aumenta la proporción de revisitas respecto a V1. Por ejemplo, en la escena simple recorre 16,87 m en lugar de 11,61 m, pero observa solo 11,1775 m$^2$ frente a 15,4275 m$^2$. Esto indica que no basta con reducir la frecuencia de los giros: también importa la dirección elegida. No se puede separar el efecto de los dos parámetros de la V2 porque se modificaron conjuntamente.
+\figura{laberinto_mapas.png}{1}{Mapas del laberinto con sonares tras 120~s. Trayectoria odométrica en el marco inicial del robot.}
 
-El híbrido, en cambio, obtiene una mejora del 4,54\% respecto al reactivo en la escena simple y del 7,34\% en el laberinto. Las revisitas disminuyen de 19 a 9 y de 13 a 7, respectivamente. El número de regiones distintas visitadas pasa de 72 a 74 en la escena simple y de 76 a 82 en el laberinto. La distancia recorrida es menor en ambos casos. No se registran episodios de proximidad crítica en ninguna de las configuraciones de las tablas.
+El híbrido observó un 7,3\,\% más de área que el reactivo en el laberinto (4,5\,\% en la escena simple) con la mitad de revisitas. Las versiones con memoria pura exploraron menos: cambiar de rumbo con frecuencia rompía recorridos que ya eran productivos. En la prueba de 300~s, sin embargo, el híbrido acabó con un 5,9\,\% menos de área. Las limitaciones de esta versión fueron:
+\begin{itemize}[nosep]
+ \item \textbf{Odometría sin corregir}: la deriva se acumula y el mapa se deforma con el tiempo.
+ \item \textbf{Sonares}: 16 rayos de 1~m de alcance útil dan un mapa pobre y no permiten reconocer paredes lejanas.
+ \item \textbf{Bucle síncrono}: congelar la simulación en cada lectura no refleja un robot real, que no puede detener el mundo mientras calcula.
+ \item \textbf{Exploración local}: el robot no razona sobre el mapa ni garantiza salir de una habitación.
+\end{itemize}
 
-\figura{simple_curvas.pdf}{0.94}{Evolución del área observada en la escena simple (120 s), obtenida de los CSV de cada ejecución.}
-\figura{laberinto_curvas.pdf}{0.94}{Evolución del área observada en el laberinto (120 s).}
+\section{Mejoras tras la presentación: LiDAR en tiempo real}\label{sec:lidar}
 
-En las curvas se aprecia que el híbrido no necesita realizar cambios de rumbo de forma continua. En el laberinto la evolución registrada coincide con la reactiva hasta aproximadamente el segundo 85. La intervención posterior permite incrementar el área observada. En la escena simple, entre los segundos 100,1 y 120, el reactivo añade 117 celdas y el híbrido 463. En conjunto, la estrategia basada en intervenir ante mesetas resulta más efectiva que la selección activa de rumbo en estos ensayos.
+En lugar de añadir parches a la versión anterior, replanteamos el sistema conservando lo que sí funcionaba: el mapa log-odds, la odometría y el formato de salida. Los módulos nuevos están en la rama \texttt{p2-lidar} del repositorio.
 
-\figura{simple_mapas.png}{1}{Mapas de la escena simple al terminar los 120 s. Mismos límites y escala de representación; punto azul: inicio, cruz naranja: final.}
-\figura{laberinto_mapas.png}{1}{Mapas del laberinto al terminar los 120 s. El mapa híbrido presenta una región observada adicional en la parte superior de la representación odométrica.}
+\subsection{Sensor y bucle en tiempo real}
 
-Las imágenes permiten observar la presencia de zonas desconocidas y discontinuidades en las paredes. La trayectoria dibujada es odométrica y se representa en el marco inicial del robot, no en el marco global de la escena. La rotación de los mapas respecto a las capturas del simulador no constituye por sí misma un error.
+Se usa el Pioneer de la escena \texttt{pioneer-lidar-hokuyo.ttt} del profesor, con un Hokuyo URG-04LX: 684 distancias en 240° y 5~m de alcance, publicadas en cada paso de simulación (50~ms). El script \texttt{diag\_lidar.py} comprueba el formato, el orden de los rayos (un giro de 30° del robot gira el escaneo $-30{,}5$°) y la posición del sensor en el robot ($x=-0{,}045$~m).
 
-\subsection{Influencia de la resolución}
+Se eliminó el modo por pasos. La simulación corre en modo tiempo real y el cliente repite el ciclo lo más rápido que puede: leer encoders y LiDAR, corregir la pose, integrar el escaneo en el mapa, decidir y enviar velocidades. El mapa se actualiza en cada ciclo mientras el robot avanza. El ciclo tarda de media 122~ms (unos 8~Hz) y el 95\,\% de los ciclos baja de 200~ms. Casi todo ese tiempo es comunicación ZMQ: el cálculo propio (mapa, corrección y planificación) ocupa unos 10~ms. A 0,25~m/s el robot avanza unos 3~cm entre escaneos, menos que una celda.
+
+Para integrar un escaneo se muestrean todos los rayos a la vez cada media celda con NumPy. Los rayos sin impacto no los devuelve el sensor; se reconstruyen a partir de los huecos angulares del escaneo y se marcan libres hasta el alcance máximo.
+
+\subsection{Corrección de la pose sin la posición del simulador}\label{sec:pose}
+
+Midiendo a posteriori contra la pose real se vio que la odometría de Coppelia mide bien la distancia (error del 1\,\%), pero \emph{sobreestima los giros un 17\,\%} por el deslizamiento de las ruedas, y más cuanto más rápido gira el robot. En 400~s acumula más de 90° de error. La corrección combina tres ideas sencillas:
+
+\begin{enumerate}[nosep]
+ \item \textbf{Autocalibración del giro.} El incremento de giro de los encoders se multiplica por un factor $k$ que el robot aprende solo, por mínimos cuadrados con olvido ($\lambda=0{,}995$), comparando el giro de los encoders con el giro que acaba aceptando tras la corrección. En las pruebas converge a $k\approx0{,}90$.
+ \item \textbf{Scan matching contra el mapa.} Alrededor de la pose predicha se prueban correcciones de $\pm3$~cm (paso 1~cm) y $\pm5$° (paso 0,5°). Cada candidata se puntúa por lo bien que caen los impactos sobre un campo de verosimilitud (el mapa de paredes suavizado), al estilo de Hector SLAM~\cite{hector} y del \emph{correlative scan matching}~\cite{olson}. Solo puntúan los impactos que caen cerca de paredes ya conocidas, y un término $-30\,(\Delta x^2+\Delta y^2)$ penaliza alejarse de la odometría. Sin ese término, en pasillos largos la corrección se ``comía'' el avance del robot.
+ \item \textbf{Referencia de paredes (mundo Manhattan~\cite{manhattan}).} En una casa casi todas las paredes son paralelas o perpendiculares. De cada escaneo se calcula la dirección dominante de sus tramos rectos módulo 90° (promediando $4\alpha$ para que 0°, 90°, 180° y 270° coincidan). Esa dirección se compara con la del primer escaneo, tomado con el robot aún parado, y la orientación se corrige un 20\,\% de la diferencia en cada ciclo. Es una referencia \emph{absoluta}: no acumula error, a diferencia de la odometría y del scan matching. Además, el mapa se gira al principio para que las paredes salgan horizontales y verticales.
+\end{enumerate}
+
+La referencia de paredes fue la mejora decisiva. En una prueba el robot chocó con una escalera: las ruedas siguieron girando y los encoders registraron 22° de giro falso en medio segundo. El scan matching, limitado a $\pm5$°, no podía recuperarlo, pero la referencia de paredes lo corrigió en pocos segundos.
+
+\subsection{Exploración por fronteras}
+
+Se sustituyó la exploración local por fronteras sobre el mapa~\cite{yamauchi}: celdas libres que tocan celdas desconocidas. Cada 3~s, o al llegar al objetivo:
+\begin{enumerate}[nosep]
+ \item Se inflan los obstáculos 0,30~m (radio del robot) y se calcula con un BFS por frentes de onda el coste del camino desde el robot a todas las celdas transitables. Las celdas a menos de 15~cm de la zona inflada cuestan 4 veces más, de modo que el camino prefiere el centro de puertas y pasillos.
+ \item Las fronteras se agrupan en componentes conexas y cada grupo se puntúa con
+ \[
+  U=\frac{G\,(1+0{,}5\cos\Delta\theta)}{1+d/3}-0{,}3\,V,
+ \]
+ donde $G$ son los m$^2$ desconocidos en 1,5~m alrededor del grupo (lo que se espera descubrir), $d$ el coste del camino en metros, $\Delta\theta$ el ángulo respecto a la orientación del robot (premia seguir de frente, ``ir al fondo de la sala'') y $V$ los m$^2$ ya pisados por el robot cerca del objetivo. Las zonas grandes y cercanas van primero, después las grandes y lejanas, y lo ya recorrido se penaliza.
+ \item Los grupos con $G<0{,}5$~m$^2$ (rincones y sombras de muebles) se ignoran: no compensa cruzar la casa para descubrir casi nada. Cuando solo quedan esos, la exploración termina.
+\end{enumerate}
+
+El robot sigue el camino con \emph{pure pursuit} (punto de anticipación a 0,35~m, $v\le0{,}25$~m/s) y una capa reactiva de seguridad sobre el LiDAR:
+\begin{itemize}[nosep]
+ \item Si hay un obstáculo a menos de 0,42~m en $\pm25$°, gira (a 0,5~rad/s) hacia el lado del camino, no hacia el más despejado, para no alejarse de las puertas.
+ \item Antes de esquivar comprueba si en la dirección del camino cabe el robot (un pasillo de 48~cm de ancho). Si cabe, sigue el camino aunque el marco de la puerta esté cerca.
+ \item Al llegar se orienta hacia el centro de la frontera, porque el sensor no ve hacia atrás.
+\end{itemize}
+Si en 8~s no avanza 25~cm, descarta ese objetivo durante 60~s y retrocede girando.
+
+\subsection{Escenario de pruebas}
+
+Se creó \texttt{escenario\_casa.ttt} con un script (\texttt{crear\_escenario\_casa.py}): una casa de $16\times12$~m con siete habitaciones a ambos lados de un pasillo. Después se le añadieron a mano muebles de Coppelia, una escalera y una sala con columnas como caso límite.
+
+\figura{escena_casa.png}{0.85}{Escenario de la casa en CoppeliaSim.}
+
+\subsection{Resultados}
+
+Se ejecutó el sistema completo cinco veces y se repitió quitando cada corrección, siempre en la misma escena y con la misma pose inicial. La pose real se usa solo para medir el error de la pose estimada y para construir un mapa de referencia con los mismos escaneos. La columna ``Paredes'' es la F1 entre las celdas ocupadas del mapa y las del mapa de referencia, con tolerancia de una celda (5~cm). Es una medida muy exigente: un desplazamiento global de 30~cm la reduce mucho aunque el mapa conserve la forma correcta.
+
 \begin{table}[H]\centering\small
-\begin{tabular}{rrrrrr}\toprule
-Resolución (cm)& Celdas & Área (m$^2$)& Libre (m$^2$)& Ocupada (m$^2$)& Giros\\\midrule
-\input{tablas/resolucion.tex}\end{tabular}
-\caption{Controlador híbrido en el laberinto durante 120 s.}\end{table}
+\begin{tabular}{lrrrrrr}\toprule
+Configuración & \multicolumn{2}{c}{Error posición (m)} & Error giro & Paredes & Fin & Área\\
+ & medio & máx. & final (°) & F1 (\%) & (s) & (m$^2$)\\\midrule
+Solo odometría & 6,99 & 14,22 & 148,1 & 12 & 400$^*$ & 209$^\dagger$\\
+Sin referencia de paredes & 0,19 & 0,40 & 48,8 & 40 & 172 & 122\\
+Completo (ejecución 1) & 0,14 & 0,27 & 1,7 & 61 & 344 & 140\\
+Completo (ejecución 2) & 0,19 & 0,42 & 1,3 & 54 & 309 & 140\\
+Completo (ejecución 3)$^\ddagger$ & 0,25 & 0,45 & 0,7 & 43 & 327 & 141\\
+Completo (ejecución 4)$^\ddagger$ & 1,45 & 4,56 & 3,6 & 29 & 400$^*$ & 159$^\dagger$\\
+Completo (ejecución 5)$^\ddagger$ & 0,35 & 0,64 & 0,6 & 26 & 320 & 141\\\bottomrule
+\end{tabular}
+\caption{Casa de siete habitaciones. $^*$No terminó en el tiempo máximo. $^\dagger$Área inflada: el mapa sale duplicado y girado. $^\ddagger$Versión final, que ignora los rincones de menos de 0,5~m$^2$; las anteriores solo los penalizaban.}\label{tab:lidar}\end{table}
 
-\figura{resolucion_mapas.png}{1}{Comparación de resoluciones con la misma escala espacial. La cuantización de los obstáculos resulta más visible a 20 cm.}
+\figura{lidar_ablacion.png}{1}{Mapa estimado por el robot en cada configuración de la tabla~\ref{tab:lidar}.}
 
-Las matrices de 5, 10 y 20 cm tienen respectivamente 360000, 90000 y 22500 celdas. La rejilla más gruesa produce un área observada de 28,72 m$^2$, frente a 24,91 m$^2$ a 5 cm. Este incremento no demuestra una mayor exploración física: cada celda de 20 cm contabiliza 16 veces la superficie de una de 5 cm. La resolución también afecta al grosor representado de los obstáculos (el área ocupada aumenta de 1,185 a 3,84 m$^2$).
+\figura{lidar_mapas_v6.png}{1}{Ejecución 1: mapa con la pose odométrica, con la pose corregida y con la pose real (referencia), usando los mismos escaneos.}
 
-En las pruebas de 5 y 20 cm coinciden las métricas de distancia odométrica (16,8787 m), visitas y giros. A 10 cm no se inicia ninguna maniobra exploratoria y las métricas de movimiento coinciden con las del reactivo. El criterio de estancamiento depende de las celdas observadas y, por tanto, la resolución puede modificar el comportamiento del robot. No se trata de una comparación puramente geométrica sobre una trayectoria fija. Se mantiene la resolución de 5 cm por el detalle visual que ofrece, sin afirmar que sea la resolución óptima ni que su precisión física sea de 5 cm.
+\figura{lidar_error_v6.png}{0.9}{Ejecución 1: error de posición y orientación frente a la pose real. Con solo odometría el error supera los 12~m y los 90°; corregida se queda por debajo de 0,3~m y de unos 5°.}
 
-\subsection{Exploración prolongada}
-\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{lrrrrrrrr}\toprule
-Modo & Celdas & Área & Dist. & Visit. & Rev. & Rev. (\%) & Esc. & $d_{min}$\\
- & &(m$^2$)&(m)&&&&&(m)\\\midrule
-\input{tablas/largo.tex}\end{tabular}
-\caption{Laberinto, 300 s, velocidad de 2,5 rad/s y resolución de 5 cm.}\end{table}
-\figura{largo_curvas.pdf}{0.94}{Evolución del área observada durante los 300 s de exploración del laberinto.}
-\figura{largo_mapas.png}{1}{Mapas obtenidos tras 300 s. Las irregularidades y discontinuidades son visibles en ambos controladores.}
+\figura{lidar_secuencia_v6.png}{1}{Construcción del mapa en tiempo real (ejecución 1). En verde la trayectoria, en naranja el camino al objetivo actual.}
 
-En la ejecución prolongada el híbrido termina con un 5,85\% menos de área observada que el reactivo. Aunque al principio presenta ventaja, esta no se mantiene durante todo el recorrido. Sin embargo, registra 165 regiones visitadas frente a 160, reduce las revisitas de 41 a 30 (26,83\%) y las activaciones de escape de 12 a 8 (33,33\%). Realiza siete giros exploratorios. Los dos controladores registran cero episodios de proximidad crítica, aunque el mínimo medido por los sonares del híbrido es menor (0,1187 m frente a 0,1427 m).
+\paragraph{Laberinto.} Para comparar con la versión con sonares se repitió la prueba en el laberinto de la P1, con el mismo trazado, el LiDAR añadido y muros más altos para que el sensor los detecte. El robot exploró el laberinto completo y terminó solo en 44~s, con 42,6~m$^2$ observados; la versión con sonares observaba 24,9~m$^2$ en 120~s (tabla~\ref{tab:sonar}). Con solo odometría el error medio sería de 0,51~m y 24,5° al final; con la corrección es de 0,12~m y 2,4°, y la coincidencia de paredes sube del 38\,\% al 68\,\%. Como las paredes del laberinto no estaban alineadas con el robot al empezar, el mapa se giró 31° al inicio para dejarlas rectas. El abanico inferior de la figura son rayos que salen por una abertura más estrecha que el robot inflado: el planificador no la considera transitable.
 
-El resultado muestra que visitar regiones distintas y observar superficie mediante sensores son objetivos relacionados, pero no equivalentes. El híbrido reduce la repetición de trayectorias en los experimentos comparables, pero la decisión local de rumbo no garantiza descubrir la máxima superficie posible a largo plazo. Además, a medida que se acumula deriva, las celdas observadas pueden incluir nuevas proyecciones de zonas que físicamente ya se conocían.
+\figura{lidar_laberinto.png}{1}{Laberinto con LiDAR: mapa con la pose odométrica, con la pose corregida y con la pose real.}
 
-\section{Validación y limitaciones}
+\figura{coppelia_lidar.png}{0.85}{El robot explorando la casa en CoppeliaSim a los 100~s (ejecución 5): en rojo los rayos del LiDAR y la trayectoria recorrida.}
 
-Se desarrollaron pruebas unitarias para el recorrido de Bresenham, la conversión de coordenadas, la actualización libre y ocupada, los límites del mapa y la saturación de las probabilidades. Se verificaron también la proyección de puntos fuera del eje central del sonar, las transformaciones con pose rotada, el registro de visitas, la selección de direcciones, el estancamiento, las maniobras de escape y la delegación del híbrido en las reglas reactivas. La versión final supera las 23 pruebas. Los resultados almacenados se comprobaron adicionalmente mediante un script que contrasta los resúmenes JSON con los arrays NumPy y los CSV (17 experimentos con métricas y dos mapas preliminares sin resumen).
+Cuatro de las cinco ejecuciones completas terminan solas con la casa explorada y dan errores parecidos (0,14--0,35~m de media y menos de 2° al final). La cuarta falla, y el motivo se analiza más abajo. Cada mejora tiene un efecto claro:
+\begin{itemize}[nosep]
+ \item \textbf{Solo odometría}: el mapa es inservible, y además el robot no termina porque el mapa deformado genera fronteras falsas.
+ \item \textbf{Sin referencia de paredes}: el scan matching mantiene la posición, pero el error de giro se acumula hasta 49° y el mapa se rompe en dos bloques girados.
+ \item \textbf{Completo}: el mapa coincide con el de referencia.
+\end{itemize}
+El robot tiene el 90\,\% del mapa a los 150~s; el resto del tiempo lo dedica a zonas detrás de muebles, y para llegar a ellas vuelve a cruzar el pasillo. Alrededor del 80\,\% del recorrido transcurre por suelo que no había pisado antes.
 
-La evaluación presenta varias limitaciones. Se dispone de un número reducido de ejecuciones y no de un diseño estadístico con múltiples poses iniciales. La repetición reactiva en la escena simple obtiene 6326 celdas frente a las 6282 del primer ensayo, mientras que en el laberinto coincide con el resultado inicial (9283). Para comparar con el híbrido se utiliza la repetición con las métricas completas; no se selecciona la referencia por conveniencia. No se dispone de una comparación con un mapa de referencia alineado ni de un error de localización en esta práctica. Las medidas de cobertura son estimaciones derivadas de la propia rejilla y no permiten afirmar un porcentaje de espacio físico explorado. Las irregularidades observadas pueden tener distintas causas: discretización, rayos de sonar, falta de observaciones, errores odométricos o evidencias contradictorias.
+\paragraph{Ejecución fallida.} En la cuarta ejecución el robot avanzó contra la escalera. El LiDAR, que mide en un plano horizontal, pasa por debajo de los peldaños altos y no ve el obstáculo. Durante unos 60~s las ruedas patinaron: los encoders indicaban un avance de hasta 0,15~m/s, pero el robot apenas se movía. La referencia de paredes mantuvo bien la orientación (error final de 3,6°), pero nada corrige ese avance fantasma, porque el scan matching confía en la distancia de la odometría y solo admite correcciones de $\pm3$~cm por ciclo. El error de posición pasó de 0,3 a 4,3~m. Además, el detector de atascos usa la pose estimada, que sí avanzaba, así que no se activó. Con la pose desplazada, el mapa generó fronteras falsas fuera de la casa y el robot no terminó.
 
-Asimismo, el umbral de proximidad no verifica contactos físicos y las maniobras de giro y retroceso no disponen de una comprobación completa de la huella del robot. La estrategia híbrida conserva el escape original, cuya primera orden de retroceso no comprueba explícitamente la distancia trasera; esta es una limitación a corregir antes de un despliegue físico. Las comparaciones de escapes entre V1/V2 y reactivo/híbrido deben tener en cuenta la diferencia de detector. Finalmente, la resolución y los pesos de exploración no se han optimizado globalmente.
+\figura{lidar_error_fallo.png}{0.9}{Ejecución fallida: el error de posición crece entre los 240 y los 300~s, mientras las ruedas patinan contra la escalera; la orientación se mantiene.}
 
-\section{Conclusiones y trabajo futuro}
+\subsection{Limitaciones}
 
-Se ha conseguido construir una representación probabilística del entorno mientras el robot navega, empleando los 16 sonares y la odometría de los encoders. El uso de las transformaciones de cada sensor y la actualización de conjuntos de celdas libres y ocupadas permite obtener mapas reutilizables en formato array y mapa de bits. El almacenamiento conserva el origen, la resolución y la distinción entre celdas conocidas y desconocidas.
+\begin{itemize}[nosep]
+ \item \textbf{LiDAR 2D}: mide en un único plano a la altura del robot. De una mesa solo ve las patas e intenta pasar por debajo; tampoco ve los escalones. El robot se recupera descartando el objetivo, pero pierde tiempo. La solución sería un sensor 3D, una cámara de profundidad o un parachoques, no más lógica.
+ \item \textbf{Mundo Manhattan}: la referencia de paredes supone paredes perpendiculares. En un entorno con paredes oblicuas solo funcionaría el scan matching.
+ \item \textbf{Atascos invisibles para el robot}: si las ruedas patinan contra algo que el LiDAR no ve, la odometría inventa avance. Una mejora sencilla sería detectar el atasco comparando el avance de los encoders con el cambio real del escaneo, o añadir un parachoques.
+ \item \textbf{Sin cierre de bucles}: no es un SLAM completo. El error de posición se mantiene bajo gracias al mapa, pero no se corrige la trayectoria pasada.
+ \item \textbf{Pocas ejecuciones}: cinco ejecuciones completas en la casa, una por cada variante y una en el laberinto, siempre con la misma pose inicial.
+ \item \textbf{Frecuencia}: unos 8~Hz, limitada por la comunicación con el simulador, no por el cálculo.
+\end{itemize}
 
-La incorporación de memoria espacial por sí sola no ha garantizado una mejora. Las primeras versiones muestran que intervenir con demasiada frecuencia o elegir rumbos locales poco adecuados puede perjudicar la exploración. El controlador híbrido, que actúa ante la falta de progreso, consigue en los ensayos de 120 s observar un 4,54\% y un 7,34\% más de superficie en las dos escenas, con menos revisitas. En el ensayo de 300 s se mantienen las mejoras en revisitas y escapes, pero el área final observada es inferior a la del reactivo. Por tanto, se selecciona el híbrido como propuesta de esta entrega por su capacidad de modificar el comportamiento ante el estancamiento y los resultados obtenidos, sin afirmar superioridad universal.
+\figura{limitacion_mesa.png}{0.85}{Limitación del LiDAR 2D: los rayos pasan por debajo de los tableros de las mesas, de las que solo se detectan las patas (ejecución 5, 180~s).}
 
-Para continuar el trabajo sería interesante evaluar el algoritmo con distintas posiciones iniciales, medir el error geométrico respecto a una referencia y mejorar la seguridad de las maniobras. También podría explorarse la corrección de pose mediante correspondencias entre observaciones, como se explica en SLAM y Cartographer~\cite{slam,cartographer}. De cara a la P3, el mapa probabilístico se podrá transformar en una representación navegable que tenga en cuenta el tamaño del robot, los obstáculos y el espacio aún desconocido. No se han implementado estas ampliaciones en esta práctica.
+\section{Conclusiones}
+
+La versión con sonares construía un mapa probabilístico y el controlador híbrido reducía las revisitas, pero la deriva odométrica, el corto alcance de los sonares y el bucle síncrono limitaban el resultado. Tras la presentación se rehízo el sistema con un LiDAR y un bucle en tiempo real, sin congelar la simulación ni usar la pose del simulador. Con solo odometría el error en la casa supera los 7~m de media. Con la autocalibración del giro, el scan matching contra el mapa y la referencia de paredes baja a 0,14--0,35~m, con menos de 2° al final, en cuatro de las cinco ejecuciones. La que falló lo hizo al patinar contra una escalera que el LiDAR no ve. La exploración por fronteras recorre las siete habitaciones y termina sola, y en el laberinto observa en 44~s casi el doble de superficie que la versión con sonares en 120~s.
+
+Lo que más nos ha enseñado esta práctica es que las ideas sencillas, pensadas para el entorno concreto, funcionaron mejor que añadir complejidad. Pasamos horas ajustando el scan matching, y al final lo que enderezó el mapa fue algo que cualquiera sabe al entrar en una casa: las paredes son perpendiculares. También aprendimos a desconfiar de los encoders (dicen que el robot ha girado un 17\,\% más de lo que gira en realidad) y a aceptar que un LiDAR 2D no ve ni mesas ni escaleras; la ejecución fallida nos lo dejó bien claro. Para la P3, el mapa guardado (\texttt{mapa\_ocupacion.npy}, ya alineado con las paredes) y el planificador BFS con inflación de obstáculos son el punto de partida para planificar caminos.
 
 \section*{Código externo, librerías y herramientas utilizadas}
 \addcontentsline{toc}{section}{Código externo, librerías y herramientas utilizadas}
-Se parte del código de Javier de Lope Asiaín (paquete \texttt{core}, GPL-3.0-o-posterior), de los scripts y de las escenas utilizados en la primera práctica. Se mantienen los avisos de licencia de los archivos originales. Las rutinas de rejilla, actualización mediante log-odds, recorrido de celdas y exploración se implementan en los módulos del proyecto, sin utilizar una librería externa de SLAM. Para la comunicación y el tratamiento de datos se utilizan \texttt{coppeliasim-zmqremoteapi-client}, NumPy, OpenCV (en el cliente base), Pillow, Matplotlib y pytest. La memoria se prepara con \LaTeX. Se ha utilizado ChatGPT como herramienta de asistencia en el desarrollo, la preparación de pruebas y la redacción; los experimentos se han ejecutado en el entorno del proyecto. Las tablas y figuras de resultados de esta memoria se han generado directamente a partir de los archivos de esas ejecuciones.
+Se parte del código de Javier de Lope Asiaín (paquete \texttt{core}, GPL-3.0-o-posterior) y de sus escenas, incluida \texttt{pioneer-lidar-hokuyo.ttt}. Se mantienen los avisos de licencia. El mapa, el scan matching, las fronteras y la navegación están implementados en el proyecto, sin librerías externas de SLAM ni de planificación. Se usan \texttt{coppeliasim-zmqremoteapi-client}, NumPy, Pillow, Matplotlib y pytest.
+
+Queremos ser claros sobre el uso de inteligencia artificial: hemos trabajado con ChatGPT y con Claude (Anthropic) como asistentes durante toda la práctica, y una parte importante del código, del análisis de resultados y de la redacción de esta memoria se ha hecho con su ayuda. Nuestro papel ha sido decidir qué queríamos y comprobar que funcionaba: el enfoque del robot aspirador que no conoce su posición, premiar lo desconocido y evitar lo ya visitado, priorizar un mapa estable frente a explorarlo todo y quedarnos siempre con la solución más simple. También diseñamos y retocamos las escenas, lanzamos y grabamos todas las ejecuciones en CoppeliaSim, revisamos cada resultado (incluido el que falló) y revisamos el texto final. Todas las tablas y figuras salen de los ficheros de resultados de esas ejecuciones.
 
 \begin{thebibliography}{9}
 \addcontentsline{toc}{section}{Referencias}
@@ -347,26 +292,26 @@ Se parte del código de Javier de Lope Asiaín (paquete \texttt{core}, GPL-3.0-o
 \bibitem{cartographer} J. de Lope Asiaín. \emph{The Cartographer}. Robots Autónomos, MUIA, UPM, apuntes docentes. Diapositivas 4--7.
 \bibitem{slam} J. de Lope Asiaín. \emph{Simultaneous Localization and Mapping (SLAM)}. Robots Autónomos, MUIA, UPM, apuntes docentes.
 \bibitem{kalman} J. de Lope Asiaín. \emph{Filtro de Kalman}. Robots Autónomos, MUIA, UPM, apuntes docentes.
+\bibitem{yamauchi} B. Yamauchi. A frontier-based approach for autonomous exploration. \emph{IEEE CIRA}, 1997.
+\bibitem{hector} S. Kohlbrecher, O. von Stryk, J. Meyer y U. Klingauf. A flexible and scalable SLAM system with full 3D motion estimation. \emph{IEEE SSRR}, 2011.
+\bibitem{olson} E. Olson. Real-time correlative scan matching. \emph{IEEE ICRA}, 2009.
+\bibitem{manhattan} J. M. Coughlan y A. L. Yuille. Manhattan World: compass direction from a single image by Bayesian inference. \emph{IEEE ICCV}, 1999.
 \bibitem{p1} M. Gómez Hernández, R. Inclan Alfonso y J. E. Vega Ortiz. \emph{A1. Sistema básico de navegación}. Memoria de la primera práctica, Robots Autónomos, UPM, 2026.
 \end{thebibliography}
 
 \appendix
 \section{Estructura del código y ejecución}
 
-Los módulos principales son \texttt{core/coppelia.py}, \texttt{core/p3dx.py}, \texttt{scripts/controladores.py}, \texttt{scripts/geometria\_sonar.py}, \texttt{scripts/mapa\_ocupacion.py}, \texttt{scripts/exploracion.py}, \texttt{scripts/experimento\_mapa.py} y \texttt{scripts/replay\_mapa.py}. El repositorio de trabajo conserva las escenas y los resultados de las pruebas. Para reproducir la configuración principal se instala el cliente desde la raíz del proyecto y se abre manualmente la escena en CoppeliaSim (detenido):
+Módulos de la versión LiDAR (carpeta \texttt{scripts/}): \texttt{lidar\_sensor.py} (lectura y transformación del Hokuyo), \texttt{mapa\_lidar.py} (integración vectorizada de escaneos), \texttt{scan\_matching.py} (corrección de pose), \texttt{fronteras.py} (BFS y selección de objetivo), \texttt{navegacion.py} (seguimiento y capa reactiva), \texttt{explorador.py} (ciclo de decisión, independiente del simulador), \texttt{explorar\_lidar.py} (bucle en tiempo real) y \texttt{evaluar\_lidar.py} (comparación con la pose real). \texttt{tests/sim\_exploracion.py} ejecuta el mismo \texttt{Explorador} en un mundo 2D sintético, sin Coppelia. Con la escena abierta en CoppeliaSim (detenida):
 \begin{lstlisting}[language=bash,columns=fullflexible,keepspaces=true]
-python -m venv .venv
 source .venv/bin/activate
-pip install -e .
-pip install matplotlib Pillow pytest
 export COPPELIA_HOST=$(ip route show default | awk '{print $3}')
 export COPPELIA_PORT=23000
-python -m pytest -v
-python -u -m scripts.experimento_mapa \
-  --escena laberinto --modo hibrido --duracion 120 \
-  --v-base 2.5 --resolucion 0.05 \
-  --salida resultados/reproduccion/laberinto_hibrido_120s
+python -m pytest tests/test_lidar.py
+python -m scripts.explorar_lidar --escena casa --duracion 400 \
+  --salida resultados/lidar/casa
+python -m scripts.evaluar_lidar resultados/lidar/casa
 \end{lstlisting}
-La opción \texttt{--escena} es únicamente una etiqueta de resultados; no carga automáticamente la escena. Para reproducir la referencia se cambia \texttt{--modo hibrido} por \texttt{--modo reactivo} y se elige una salida distinta. La memoria V1 se activa con \texttt{--modo memoria} y los parámetros por defecto; la V2 añade \texttt{--intervalo-decision 5 --ventaja-min 0.30}. Los demás parámetros se consultan con \texttt{--help}. El comando \texttt{python generar\_resultados.py /ruta/a/resultados/mapas} (desde el directorio de la memoria) verifica los datos y vuelve a generar las tablas y las figuras comparativas.
+Las variantes de la tabla~\ref{tab:lidar} se obtienen con \texttt{--sin-correccion} y \texttt{--sin-manhattan}. La versión con sonares se reproduce con \texttt{scripts/experimento\_mapa.py} (\texttt{--modo reactivo|memoria|hibrido}).
 
 \end{document}

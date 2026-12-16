@@ -133,7 +133,7 @@ def main():
                 break
             t += a.dt
     args = SimpleNamespace(salida=a.salida, escena='casa_sintetica', resolucion=0.05,
-                           paso_rayos=2, v_max=0.25, d0=3.0, w_dir=0.5, g_rincon=0.6,
+                           paso_rayos=2, v_max=0.25, d0=3.0, w_dir=0.5, g_rincon=0.5,
                            w_visitas=0.3)
     guardar_resultados(args, mapa, exp, fotos, meta, escaneos, idx, np.zeros(2), t_calc,
                        len(t_calc), t, 'exploracion_completa' if exp.terminado else 'duracion',

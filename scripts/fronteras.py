@@ -6,7 +6,7 @@ forma automática, y deja de ser frontera en cuanto esa zona queda mapeada.
 
 Utilidad de cada grupo de fronteras (objetivo = su celda más cercana):
 
-    U = factor_rincon · G · (1 + w_dir · cos Δθ) / (1 + d / d0)  -  w_visitas · V
+    U = G · (1 + w_dir · cos Δθ) / (1 + d / d0)  -  w_visitas · V
 
   G   área desconocida (m²) cerca del grupo (ventana de radio ``radio_ganancia``):
       lo que se espera descubrir. Un salón por explorar vale mucho más que la
@@ -15,8 +15,9 @@ Utilidad de cada grupo de fronteras (objetivo = su celda más cercana):
       una zona grande y lejana puede ganar a una pequeña y cercana.
   Δθ  ángulo entre la orientación del robot y la dirección al objetivo: premia
       seguir de frente ("ir al fondo de la sala") en vez de girarse por cada hueco.
-  factor_rincon = 0.2 si G < ``g_rincon``: los rincones pequeños se dejan para el
-      final, cuando ya no queda nada grande.
+  Las fronteras con G < ``g_rincon`` (rincones, sombras de muebles) se ignoran:
+      ir a por ellas obliga a cruzar la casa otra vez para descubrir casi nada.
+      Cuando solo quedan esas, la exploración se da por terminada.
   V   área ya recorrida por el robot cerca del objetivo (m²).
 La penalización por visitas solo influye al ELEGIR el objetivo; el camino
 puede atravesar celdas ya pisadas (p. ej. el pasillo de la casa).
@@ -137,14 +138,14 @@ class Objetivo:
 class PlanificadorFronteras:
 
     def __init__(self, mapa, radio_robot=0.30, min_celdas=6, radio_ganancia=1.5,
-                 d0=3.0, w_dir=0.5, g_rincon=0.6, factor_rincon=0.2, w_visitas=0.3,
+                 d0=3.0, w_dir=0.5, g_rincon=0.5, w_visitas=0.3,
                  margen=1.5, caducidad=60.0):
         self.mapa = mapa
         self.radio_robot = radio_robot
         self.min_celdas = min_celdas
         self.radio_ganancia = radio_ganancia
         self.d0, self.w_dir, self.w_visitas = d0, w_dir, w_visitas
-        self.g_rincon, self.factor_rincon = g_rincon, factor_rincon
+        self.g_rincon = g_rincon
         self.margen = margen             # zona extra alrededor de lo observado
         self.descartados = []            # (xy, radio, t): objetivos inalcanzables
         self.caducidad = caducidad       # s que dura un descarte (el mapa cambia)
@@ -247,11 +248,11 @@ class PlanificadorFronteras:
                 continue
             g = float(ganancia[grupo].max())
             dm = float(d[i]) * res
+            if g < self.g_rincon:
+                continue                  # rincón: no merece el viaje
             v = float(vis[i])
             dth = math.atan2(xy[1] - pose[1], xy[0] - pose[0]) - pose[2]
             u = g * (1 + self.w_dir * math.cos(dth)) / (1 + dm / self.d0)
-            if g < self.g_rincon:
-                u *= self.factor_rincon
             u -= self.w_visitas * v
             if mejor is None or u > mejor.utilidad:
                 ff_, cc_ = np.nonzero(grupo)

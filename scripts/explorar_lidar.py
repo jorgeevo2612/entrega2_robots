@@ -68,8 +68,8 @@ def argumentos():
                     help='Distancia (m) a la que la utilidad de una frontera se reduce a la mitad')
     ap.add_argument('--w-dir', type=float, default=0.5,
                     help='Premio a las fronteras que quedan de frente')
-    ap.add_argument('--g-rincon', type=float, default=0.6,
-                    help='Ganancia (m²) por debajo de la cual una frontera es un "rincón"')
+    ap.add_argument('--g-rincon', type=float, default=0.5,
+                    help='Fronteras con menos de estos m² por descubrir se ignoran')
     ap.add_argument('--w-visitas', type=float, default=0.3)
     ap.add_argument('--foto-cada', type=float, default=2.0,
                     help='Segundos entre fotogramas del GIF (0 = sin GIF)')
