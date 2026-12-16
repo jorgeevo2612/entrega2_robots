@@ -33,3 +33,7 @@ report_p2/*.fls
 report_p2/*.fdb_latexmk
 report_p2/*.synctex.gz
 resultados/reproduccion/
+
+.venv/
+resultados/lidar/*.mp4
+__pycache__/

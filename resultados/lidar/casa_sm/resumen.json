@@ -1,0 +1,29 @@
+{
+  "escena": "casa",
+  "motivo_fin": "duracion",
+  "duracion_simulada_s": 300.05,
+  "scan_matching": true,
+  "ciclos": 2749,
+  "frecuencia_media_hz": 9.28,
+  "factor_tiempo_real": 0.93,
+  "ciclos_por_segundo_simulado": 9.16,
+  "tiempo_ciclo_ms": {
+    "media": 107.74,
+    "p95": 160.98
+  },
+  "resolucion_m": 0.05,
+  "paso_rayos": 2,
+  "v_max_m_s": 0.25,
+  "pesos": {
+    "ganancia": 1.0,
+    "coste": 0.35,
+    "visitas": 0.05
+  },
+  "area_observada_m2": 112.915,
+  "area_libre_m2": 105.768,
+  "distancia_odometrica_m": 47.343,
+  "objetivos_elegidos": 18,
+  "objetivos_descartados": 5,
+  "correcciones_aceptadas": 1524,
+  "intentos_correccion": 2737
+}
