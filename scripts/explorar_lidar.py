@@ -72,7 +72,7 @@ def argumentos():
                     help='Fronteras con menos de estos m² por descubrir se ignoran')
     ap.add_argument('--w-visitas', type=float, default=0.3)
     ap.add_argument('--foto-cada', type=float, default=2.0,
-                    help='Segundos entre fotogramas del GIF (0 = sin GIF)')
+                    help='Segundos entre fotogramas guardados para secuencia_mapa.py (0 = ninguno)')
     ap.add_argument('--sin-manhattan', action='store_true',
                     help='No usar la dirección de las paredes para corregir la orientación')
     ap.add_argument('--sin-autocalibrar', action='store_true',

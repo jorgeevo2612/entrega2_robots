@@ -2,7 +2,7 @@
 
 Ejecuta exactamente el mismo ``Explorador`` que ``explorar_lidar.py``, con
 una cinemática diferencial simple y odometría con error sistemático, y guarda
-los mismos ficheros de salida (sirven para probar ``hacer_gif.py`` y
+los mismos ficheros de salida (sirven para probar ``secuencia_mapa.py`` y
 ``evaluar_lidar.py``).
 
     python -m tests.sim_exploracion --salida /tmp/sim_casa [--sin-correccion]

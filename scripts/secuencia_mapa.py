@@ -1,12 +1,12 @@
-"""GIF del mapa descubriéndose en tiempo real + fotogramas para la memoria.
+"""Figura con 4 instantes del mapa construyéndose en tiempo real.
 
 Usa ``fotogramas.npz/json`` que guarda ``explorar_lidar.py``. Dibuja el mapa
 (blanco libre, negro ocupado, gris desconocido), las fronteras (azul), el
 camino planificado (naranja), el objetivo elegido (rojo), la trayectoria
 estimada (verde) y el robot.
 
-    python -m scripts.hacer_gif resultados/lidar/casa_sm_300s [--escala 3]
-Genera ``mapa_tiempo_real.gif`` y ``secuencia_mapa.png`` (4 instantes).
+    python -m scripts.secuencia_mapa resultados/lidar/casa_v6 [--escala 3]
+Genera ``secuencia_mapa.png`` en la misma carpeta.
 """
 import argparse
 import json
@@ -65,25 +65,22 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('carpeta', type=Path)
     ap.add_argument('--escala', type=int, default=3, help='Píxeles por celda')
-    ap.add_argument('--ms', type=int, default=150, help='Milisegundos por fotograma')
     a = ap.parse_args()
     mapas = np.load(a.carpeta / 'fotogramas.npz')['mapas']
     info = json.loads((a.carpeta / 'fotogramas.json').read_text())
     caja = recorte(mapas)
-    tray, imgs = [], []
-    for mapa, meta in zip(mapas, info['fotos']):
+    elegidos = {int(round(i)) for i in np.linspace(0, len(mapas) - 1, 4)}
+    tray, sel = [], []
+    for k, (mapa, meta) in enumerate(zip(mapas, info['fotos'])):
         tray.append(meta['pose'][:2])
-        imgs.append(dibujar(mapa, meta, info, caja, a.escala, tray))
-    imgs[0].save(a.carpeta / 'mapa_tiempo_real.gif', save_all=True,
-                 append_images=imgs[1:] + [imgs[-1]] * 10, duration=a.ms, loop=0)
-    # Secuencia de 4 instantes para la memoria (el PDF no reproduce GIF).
-    sel = [imgs[int(round(i))] for i in np.linspace(0, len(imgs) - 1, 4)]
+        if k in elegidos:
+            sel.append(dibujar(mapa, meta, info, caja, a.escala, tray))
     w, h = sel[0].size
     hoja = Image.new('RGB', (4 * w + 30, h), 'white')
     for i, im in enumerate(sel):
         hoja.paste(im, (i * (w + 10), 0))
     hoja.save(a.carpeta / 'secuencia_mapa.png')
-    print(f'{len(imgs)} fotogramas -> {a.carpeta / "mapa_tiempo_real.gif"}')
+    print(f'-> {a.carpeta / "secuencia_mapa.png"}')
 
 
 if __name__ == '__main__':
